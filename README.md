@@ -37,6 +37,7 @@ deploy/
   compose.snippet.yml   service block for docker-compose.yml
   Caddyfile.snippet     reverse-proxy routes (words.lab and /words/)
 Dockerfile, requirements.txt (pinned)
+deploy.sh           make wikipi pull, rebuild and restart (see "Deploy to wikipi")
 ```
 
 ## Data it expects
@@ -75,6 +76,20 @@ python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
 CMUDICT=/path/cmudict.dict CMU_DB=./data/cmu.db WN_DATA=/path/wn_data KIWIX_URL=http://wikipi.local \
   uvicorn app.main:app --reload --port 8000
 ```
+
+## Deploy to wikipi
+
+The GitHub repo (`github.com/kobbled/wordtools`) is the source of truth. The Pi isn't signed in to GitHub, so changes go one way:
+
+1. Edit and commit on the desktop (`~/Documents/git/wordtools`), then `git push`.
+2. Run `./deploy.sh`. It refuses if you have uncommitted or unpushed work. Then, over SSH, it runs `git pull --ff-only` in the Pi's clone at `/srv/apps/wordtools` (public repo, HTTPS, no credentials), rebuilds the `wordtools` image, restarts it and waits for `/api/health`.
+
+```bash
+DRY_RUN=1 ./deploy.sh   # show what the Pi would pull
+./deploy.sh             # pull, rebuild, restart
+```
+
+Don't edit files on the Pi: its clone only fast-forwards. `data/` (derived CMUdict index) and `library/` (RiTa Lab saved grammars) sit next to the code there and are git-ignored. `library/` is user data and is backed up nightly.
 
 ## Licences of the data it reads
 
