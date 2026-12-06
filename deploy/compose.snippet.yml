@@ -1,0 +1,12 @@
+# Add under `services:` in /srv/compose/docker-compose.yml (next to a `kiwix` service).
+  wordtools:                    # rhymes / thesaurus / definitions: http://words.lab, http://wikipi.local/words/
+    build: /srv/apps/wordtools
+    image: wordtools:local
+    restart: unless-stopped
+    environment:
+      KIWIX_URL: http://kiwix:8080
+      WN_LEXICON: oewn:2025
+    volumes:
+      - /srv/datasets:/datasets:ro
+      - /srv/apps/wordtools/data:/srv/data   # derived CMUdict SQLite index (rebuilt if missing)
+    depends_on: [kiwix]

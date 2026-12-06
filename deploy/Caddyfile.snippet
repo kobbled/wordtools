@@ -1,0 +1,14 @@
+# Name-based route (needs DNS for words.lab, e.g. a Pi-hole local record)
+http://words.lab {
+	reverse_proxy wordtools:8000
+}
+
+# Path-based route, inside the existing :80 catch-all block (works by IP or mDNS name).
+# The UI uses relative URLs, so it works under a prefix.
+:80 {
+	redir /words /words/
+	handle_path /words/* {
+		reverse_proxy wordtools:8000
+	}
+	# ... other handlers ...
+}
