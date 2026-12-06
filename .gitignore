@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Derived data (rebuilt at startup)
+data/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
