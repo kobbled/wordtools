@@ -6,6 +6,9 @@ __pycache__/
 # Derived data (rebuilt at startup)
 data/
 
+# User data: RiTa Lab saved grammars (/api/library), backed up separately
+library/
+
 # Editors / OS
 .DS_Store
 .idea/

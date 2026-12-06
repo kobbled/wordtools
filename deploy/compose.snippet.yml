@@ -9,4 +9,5 @@
     volumes:
       - /srv/datasets:/datasets:ro
       - /srv/apps/wordtools/data:/srv/data   # derived CMUdict SQLite index (rebuilt if missing)
+      - /srv/apps/wordtools/library:/srv/library   # RiTa Lab saved grammars (backed up nightly)
     depends_on: [kiwix]

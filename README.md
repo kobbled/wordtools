@@ -18,6 +18,8 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 | `GET /api/rhymes?word=` | Perfect rhymes (matching from the last stressed vowel), grouped by syllable count |
 | `GET /api/thesaurus?word=` | WordNet senses (part of speech, definition, synonyms, antonyms, broader/narrower terms, examples) plus `groups`: synonyms, antonyms, related forms, broader and narrower words, each with the relation, sense, definition, examples and topic. Adjective synonyms follow WordNet `similar` and `also` links; satellite adjectives inherit antonyms from their head adjective (last 256 lookups cached) |
 | `GET /api/define?word=` | Wiktionary English section: IPA, senses `{pos, def, example}`, etymology (last 200 lookups cached) |
+| `GET /api/related?word=&rel=` | One thesaurus group (`synonyms`, `antonyms`, `related`, `broader`, `narrower`) as a flat `[{word, pos}]` list. Inflected words fall back to their WordNet base form (`drifted` → `drift`). Used by RiTa Lab's `.syn()` / `.ant()` transforms |
+| `GET /api/library?kind=` · `GET/PUT/DELETE /api/library/{id}` | RiTa Lab's shared library: JSON documents (saved grammars) stored as files in `LIBRARY_DIR`. Ids are `[a-z0-9-]`, 512 KB and 2,000 documents max, atomic writes. No authentication: LAN only |
 | `GET /api/health` | Dataset status |
 | `GET /api/docs` | OpenAPI / Swagger UI |
 
@@ -29,6 +31,7 @@ app/
   cmu.py           CMUdict -> SQLite rhyme index
   wikt.py          Wiktionary (Kiwix HTML) English-section parser
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
+  library.py       /api/library: RiTa Lab saved grammars as JSON files
   static/index.html  web UI (no external assets; light/dark)
 deploy/
   compose.snippet.yml   service block for docker-compose.yml
@@ -48,6 +51,7 @@ The data isn't in this repo. Mount it into the container:
 | `WN_LEXICON` | `oewn:2025` | WordNet lexicon id |
 | `KIWIX_URL` | `http://kiwix:8080` | kiwix-serve base URL |
 | `WIKT_BOOK` | `wiktionary_en_all_nopic` | Wiktionary book name (kiwix-serve with `--nodatealiases`) |
+| `LIBRARY_DIR` | `/srv/library` | Where `/api/library` stores documents (needs a writable volume; back it up) |
 
 Build the WordNet database once with the **same `wn` version** as `requirements.txt` (the schema is version-specific):
 
@@ -75,3 +79,7 @@ CMUDICT=/path/cmudict.dict CMU_DB=./data/cmu.db WN_DATA=/path/wn_data KIWIX_URL=
 ## Licences of the data it reads
 
 CMUdict: BSD-2-Clause · Open English WordNet: CC BY 4.0 · Wiktionary: CC BY-SA. This repository doesn't include a licence for the code yet.
+
+## Notes
+
+WordNet access is serialized with a lock: the `wn` package shares one SQLite connection, and concurrent lookups from FastAPI's threadpool failed with `sqlite3.InterfaceError: bad parameter or other API misuse`.

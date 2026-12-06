@@ -4,10 +4,13 @@
   /api/rhymes?word=     CMUdict perfect rhymes grouped by syllable count
   /api/thesaurus?word=  WordNet (OEWN) senses + grouped synonyms/antonyms/related/broader/narrower
   /api/define?word=     Wiktionary (English section) via kiwix-serve
+  /api/related?word=&rel=   one thesaurus group as a flat word list (lemmatized fallback)
+  /api/library/...      RiTa Lab shared library (see library.py)
   /api/health           dataset status
   /                     web UI (static/index.html)
 """
 import os
+import threading
 from functools import lru_cache
 from collections import OrderedDict
 from pathlib import Path
@@ -15,11 +18,13 @@ from urllib.parse import quote
 
 import httpx
 import wn
+import wn.morphy
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from .cmu import CMU
+from .library import router as library_router
 from .thes import thesaurus as thesaurus_lookup
 from .wikt import parse_english
 
@@ -38,6 +43,8 @@ CMUD = CMU(CMUDICT, CMU_DB)
 KIWIX = httpx.AsyncClient(base_url=KIWIX_URL, timeout=60)
 
 app = FastAPI(title="wordtools", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app.include_router(library_router)
+MORPHY = wn.morphy.Morphy(EN)
 
 Word = Query(..., min_length=1, max_length=64)
 
@@ -70,14 +77,54 @@ async def rhymes(word: str = Word):
             "by_syllables": [{"syllables": k, "words": v} for k, v in sorted(groups.items())]}
 
 
+# wn shares one SQLite connection; concurrent queries from the threadpool fail with
+# "sqlite3.InterfaceError: bad parameter or other API misuse", so serialize WordNet access.
+_WN_LOCK = threading.RLock()
+
+
 @lru_cache(maxsize=256)
 def _thesaurus(w: str) -> dict:
-    return thesaurus_lookup(EN, w)
+    with _WN_LOCK:
+        return thesaurus_lookup(EN, w)
 
 
 @app.get("/api/thesaurus")
 async def thesaurus(word: str = Word):
     return await run_in_threadpool(_thesaurus, _norm(word))
+
+
+RELATIONS = ("synonyms", "antonyms", "related", "broader", "narrower")
+
+
+def _lemmas(w: str) -> list[str]:
+    """Base forms WordNet knows for an inflected word (drifted -> drift, nights -> night)."""
+    if EN.synsets(w):
+        return [w]
+    found = []
+    for forms in MORPHY(w).values():
+        for f in forms:
+            if f != w and f not in found and EN.synsets(f):
+                found.append(f)
+    return found
+
+
+def _related(w: str, rel: str) -> dict:
+    with _WN_LOCK:
+        lemmas = _lemmas(w)
+    words, seen = [], set()
+    for lemma in lemmas:
+        for item in _thesaurus(lemma)["groups"][rel]:
+            key = item["word"].lower()
+            if key not in seen:
+                seen.add(key)
+                words.append({"word": item["word"], "pos": item["pos"]})
+    return {"word": w, "rel": rel, "lemmas": lemmas, "words": words}
+
+
+@app.get("/api/related")
+async def related(word: str = Word, rel: str = Query("synonyms", pattern="^(" + "|".join(RELATIONS) + ")$")):
+    """One thesaurus group as a flat list of {word, pos}, for RiTa Lab transforms."""
+    return await run_in_threadpool(_related, _norm(word), rel)
 
 
 _CACHE: "OrderedDict[str, dict]" = OrderedDict()
