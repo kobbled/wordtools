@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word Tools</title>
+<style>
+  :root {
+    --bg:#fafaf7; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#e3e2dc;
+    --accent:#3b5bdb; --chip:#eef1fb; --chip-fg:#2b44a8; --ant:#fbeeee; --ant-fg:#a82b2b;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#161615; --fg:#ecebe6; --muted:#9a9993; --card:#1f1f1d; --line:#33332f;
+    --accent:#8ca2ff; --chip:#262b3d; --chip-fg:#b7c4ff; --ant:#3a2526; --ant-fg:#ffb3b3;
+  } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+  a { color: var(--accent); }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 16px; margin-bottom:16px; }
+  h1 { font-size: 1.4rem; margin:0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  form { display:flex; gap:8px; margin-bottom: 8px; }
+  input { flex:1; font:inherit; font-size: 1.1rem; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  button { font:inherit; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:0 18px; cursor:pointer; }
+  #pron { color: var(--muted); min-height: 1.5em; margin: 4px 0 16px; }
+  #pron b { color: var(--fg); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px; align-items:start; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; min-width:0; }
+  h2 { font-size: .95rem; margin:0 0 2px; }
+  .src { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
+  .words a, .chips a { color: var(--accent); text-decoration: none; }
+  .words a:hover, .chips a:hover { text-decoration: underline; }
+  .words { line-height: 1.9; }
+  .words a { margin-right: 10px; white-space: nowrap; }
+  .sense { border-top: 1px solid var(--line); padding: 8px 0; }
+  .sense:first-of-type { border-top: 0; }
+  .pos { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; margin-right: 6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top: 4px; }
+  .chips a, .chips span { background: var(--chip); color: var(--chip-fg); border-radius: 999px; padding: 1px 9px; font-size: 13px; }
+  .chips.ant a { background: var(--ant); color: var(--ant-fg); }
+  .rel { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .rel a { color: var(--muted); }
+  .ex { font-style: italic; color: var(--muted); font-size: 13px; margin-top: 2px; }
+  ol { padding-left: 20px; margin: 4px 0; }
+  ol li { margin-bottom: 6px; }
+  .ipa { font-family: "Charis SIL", "Doulos SIL", "Gentium", serif; }
+  .empty, .loading { color: var(--muted); font-style: italic; }
+  .err { color: #c92a2a; }
+  .more { font-size: 13px; }
+
+  /* thesaurus: grouped word lists, like the rhymes panel */
+  h3 .n { font-weight: 400; }
+  h3.g-ant { color: var(--ant-fg); }
+  .posrow { display: flex; gap: 8px; align-items: baseline; }
+  .posrow + .posrow { margin-top: 2px; }
+  .posrow .pos { flex: 0 0 34px; margin: 0; }
+  .posrow .words { flex: 1; min-width: 0; }
+  .words a.w { border-bottom: 1px dotted transparent; }
+  .words a.w.loose { opacity: .78; }
+  .words a.w.ant { color: var(--ant-fg); }
+  .words a.w.dim { color: var(--muted); }
+  .words a.w:hover, .words a.w:focus-visible, .words a.w.on { text-decoration: none; border-bottom-color: currentColor; opacity: 1; }
+  .legend { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+  details.senses { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+  details.senses summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  details.senses .sense { font-size: 14px; }
+  .sn { color: var(--muted); font-size: 12px; margin-right: 4px; }
+
+  /* hover / tap card */
+  #pop { position: absolute; z-index: 10; width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 440px); overflow: auto;
+         background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+         box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+  #pop[hidden] { display: none; }
+  .pop-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .pop-h b { font-size: 1.05rem; }
+  .pop-h a { font-size: 13px; white-space: nowrap; }
+  .pop-s { border-top: 1px solid var(--line); padding: 7px 0 4px; }
+  .pop-s:first-of-type { border-top: 0; padding-top: 2px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
+  .tag { font-size: 11px; border-radius: 999px; padding: 0 7px; background: var(--chip); color: var(--chip-fg); }
+  .tag.t-rel { font-weight: 600; }
+  .tag.t-ant { background: var(--ant); color: var(--ant-fg); }
+  .tag.t-plain { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .pop-also, .pop-via { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .pop-via i { font-style: normal; color: var(--fg); }
+  .pop-more { font-size: 12px; color: var(--muted); padding-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Word Tools</h1>
+    <span class="sub">Offline rhymes, thesaurus and dictionary on wikipi · <a id="ritaLink" href="#">RiTa playground</a></span>
+  </header>
+
+  <form id="f">
+    <input id="q" placeholder="Type a word…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Word">
+    <button>Look up</button>
+  </form>
+  <div id="pron"></div>
+
+  <div class="grid">
+    <section>
+      <h2>Rhymes</h2>
+      <div class="src">CMUdict · perfect rhymes by syllable count</div>
+      <div id="rhymes" class="empty">—</div>
+    </section>
+    <section>
+      <h2>Thesaurus</h2>
+      <div class="src">Open English WordNet 2025 · hover or tap a word for its meaning</div>
+      <div id="thes" class="empty">—</div>
+    </section>
+    <section>
+      <h2>Dictionary</h2>
+      <div class="src">Wiktionary (via Kiwix) · <a id="wiktLink" href="#" target="_blank" rel="noopener">open full entry</a></div>
+      <div id="def" class="empty">—</div>
+    </section>
+  </div>
+</main>
+<div id="pop" role="tooltip" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const wordLink = w => `<a href="#${encodeURIComponent(w)}">${esc(w)}</a>`;
+const api = (path, w) => fetch(`api/${path}?word=${encodeURIComponent(w)}`).then(r => {
+  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`); return r.json();
+});
+
+// Kiwix lives at wiki.lab when using the .lab names, else on this same host.
+const onLab = location.hostname.endsWith('.lab');
+const kiwixBase = onLab ? `${location.protocol}//wiki.lab` : '';
+$('ritaLink').href = onLab ? `${location.protocol}//rita.lab/` : '/rita/';
+
+// ---- Thesaurus: grouped lists + hover/tap cards ------------------------------------
+const THES_GROUPS = [
+  { key: 'synonyms', label: 'Synonyms', cls: '' },
+  { key: 'antonyms', label: 'Antonyms', cls: 'ant', h: 'g-ant' },
+  { key: 'related',  label: 'Related forms', cls: 'dim' },
+  { key: 'broader',  label: 'Broader', cls: 'dim' },
+  { key: 'narrower', label: 'Narrower', cls: 'dim' },
+];
+const POS_ORDER = ['noun', 'verb', 'adj', 'adv'];
+const MAX_POP_LINKS = 4;
+let thes = { word: '', senses: [], items: [] };
+
+function renderGroup(g, items) {
+  if (!items.length) return '';
+  const byPos = new Map();
+  for (const it of items) {
+    if (!byPos.has(it.pos)) byPos.set(it.pos, []);
+    byPos.get(it.pos).push(it);
+  }
+  const order = [...byPos.keys()].sort((a, b) => POS_ORDER.indexOf(a) - POS_ORDER.indexOf(b));
+  const rows = order.map(pos => `<div class="posrow"><span class="pos">${esc(pos)}</span><div class="words">${
+    byPos.get(pos).map(it => {
+      const i = thes.items.push(it) - 1;
+      const loose = g.key === 'synonyms' && !it.links.some(l => l.rel === 'synonym');
+      return `<a class="w ${g.cls}${loose ? ' loose' : ''}" href="#${encodeURIComponent(it.word)}" data-i="${i}">${esc(it.word)}</a>`;
+    }).join(' ')}</div></div>`).join('');
+  return `<h3 class="${g.h || ''}">${g.label} <span class="n">· ${items.length}</span></h3>${rows}`;
+}
+
+function popHTML(it) {
+  const links = it.links.slice(0, MAX_POP_LINKS);
+  const body = links.map(l => {
+    const ant = l.rel.startsWith('antonym') || l.rel.startsWith('indirect');
+    const qs = thes.senses[l.sense - 1];
+    const others = l.lemmas.filter(x => x.toLowerCase() !== it.word.toLowerCase() && x.toLowerCase() !== thes.word);
+    const tags = [
+      `<span class="tag t-rel${ant ? ' t-ant' : ''}">${esc(l.rel)}</span>`,
+      `<span class="tag">${esc(l.pos)}</span>`,
+      l.topic ? `<span class="tag t-plain">${esc(l.topic)}</span>` : '',
+    ].join('');
+    // for anything but an exact synonym, show which sense of the looked-up word it came from
+    const via = l.rel !== 'synonym' && qs
+      ? `<div class="pop-via">↳ from <i>${esc(thes.word)}</i> (${qs.pos_name}, sense ${qs.n}): ${esc(qs.definition)}</div>` : '';
+    return `<div class="pop-s"><div class="tags">${tags}</div>
+      <div>${esc(l.definition)}</div>
+      ${l.examples.map(x => `<div class="ex">“${esc(x)}”</div>`).join('')}
+      ${others.length ? `<div class="pop-also">also: ${others.map(esc).join(', ')}</div>` : ''}
+      ${via}</div>`;
+  }).join('');
+  const more = it.links.length > links.length
+    ? `<div class="pop-more">+ ${it.links.length - links.length} more sense${it.links.length - links.length === 1 ? '' : 's'}</div>` : '';
+  return `<div class="pop-h"><b>${esc(it.word)}</b><a href="#${encodeURIComponent(it.word)}">Look up →</a></div>${body}${more}`;
+}
+
+const pop = $('pop');
+let popFor = null, showT = 0, hideT = 0, lastPointer = 'mouse';
+
+function showPop(a) {
+  clearTimeout(hideT); clearTimeout(showT);
+  const it = thes.items[+a.dataset.i];
+  if (!it) return;
+  if (popFor) popFor.classList.remove('on');
+  popFor = a; a.classList.add('on');
+  pop.innerHTML = popHTML(it);
+  pop.hidden = false;
+  const r = a.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let left = Math.min(Math.max(8, r.left), document.documentElement.clientWidth - pw - 8);
+  let top = r.bottom + 6;
+  if (top + ph > innerHeight - 8 && r.top - ph - 6 > 8) top = r.top - ph - 6;
+  pop.style.left = `${left + scrollX}px`;
+  pop.style.top = `${top + scrollY}px`;
+}
+function hidePop() {
+  clearTimeout(showT); clearTimeout(hideT);
+  pop.hidden = true;
+  if (popFor) popFor.classList.remove('on');
+  popFor = null;
+}
+const hideSoon = () => { clearTimeout(hideT); hideT = setTimeout(hidePop, 220); };
+
+document.addEventListener('pointerdown', e => { lastPointer = e.pointerType; }, true);
+$('thes').addEventListener('pointerover', e => {
+  const a = e.target.closest('a.w');
+  if (!a || e.pointerType !== 'mouse') return;
+  clearTimeout(hideT); clearTimeout(showT);
+  showT = setTimeout(() => showPop(a), popFor ? 60 : 160);
+});
+$('thes').addEventListener('pointerout', e => {
+  if (e.pointerType === 'mouse' && e.target.closest('a.w')) { clearTimeout(showT); hideSoon(); }
+});
+pop.addEventListener('pointerenter', () => clearTimeout(hideT));
+pop.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideSoon(); });
+// keyboard: Tab through words to read their cards
+$('thes').addEventListener('focusin', e => { const a = e.target.closest('a.w'); if (a && lastPointer !== 'touch') showPop(a); });
+$('thes').addEventListener('focusout', e => { if (!pop.contains(e.relatedTarget)) hideSoon(); });
+// click = look the word up; on touch the first tap opens the card instead
+$('thes').addEventListener('click', e => {
+  const a = e.target.closest('a.w');
+  if (a && lastPointer === 'touch' && popFor !== a) { e.preventDefault(); showPop(a); }
+});
+document.addEventListener('click', e => {
+  if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('a.w')) hidePop();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hidePop(); });
+window.addEventListener('resize', hidePop);
+
+function stressMark(stress) {
+  return stress.split('').map(d => d === '1' ? '<b>ˈ</b>' : d === '2' ? 'ˌ' : '·').join(' ');
+}
+
+let lookupSeq = 0;
+async function lookup(raw) {
+  const w = raw.trim();
+  if (!w) return;
+  const seq = ++lookupSeq;
+  $('q').value = w;
+  document.title = `${w} · Word Tools`;
+  $('wiktLink').href = `${kiwixBase}/viewer#wiktionary_en_all_nopic/${encodeURIComponent(w.replace(/ /g, '_'))}`;
+  for (const id of ['rhymes', 'thes', 'def']) { $(id).className = 'loading'; $(id).textContent = 'Looking up…'; }
+  $('pron').textContent = '';
+
+  api('pronounce', w).then(d => {
+    $('pron').innerHTML = d.pronunciations.length
+      ? d.pronunciations.map(p => `<b>${esc(p.phones)}</b> · ${p.syllables} syllable${p.syllables === 1 ? '' : 's'} · stress ${stressMark(p.stress)}`).join('<br>')
+      : 'Not in CMUdict (no pronunciation, so no rhymes).';
+  }).catch(e => { $('pron').innerHTML = `<span class="err">${esc(e.message)}</span>`; });
+
+  api('rhymes', w).then(d => {
+    const el = $('rhymes');
+    if (!d.by_syllables.length) { el.className = 'empty'; el.textContent = d.in_cmudict ? 'No perfect rhymes found.' : 'Word not in CMUdict.'; return; }
+    el.className = '';
+    el.innerHTML = d.by_syllables.map(g =>
+      `<h3>${g.syllables} syllable${g.syllables === 1 ? '' : 's'} · ${g.words.length}</h3><div class="words">${g.words.map(wordLink).join(' ')}</div>`
+    ).join('');
+  }).catch(e => { $('rhymes').className = 'err'; $('rhymes').textContent = e.message; });
+
+  api('thesaurus', w).then(d => {
+    if (seq !== lookupSeq) return;                   // a newer lookup has started
+    const el = $('thes');
+    hidePop();
+    thes = { word: d.word, senses: d.senses, items: [] };
+    if (!d.senses.length) { el.className = 'empty'; el.textContent = 'Not in WordNet.'; return; }
+    el.className = '';
+    const groups = THES_GROUPS.map(g => renderGroup(g, d.groups[g.key] || [])).join('');
+    el.innerHTML = (groups || '<div class="empty">No synonyms or antonyms in WordNet.</div>')
+      + (d.groups.synonyms.some(it => !it.links.some(l => l.rel === 'synonym'))
+          ? '<div class="legend">Fainter words are near-synonyms (WordNet “similar to” / “see also”).</div>' : '')
+      + `<details class="senses"><summary>All ${d.senses.length} sense${d.senses.length === 1 ? '' : 's'} of “${esc(d.word)}”</summary>${
+          d.senses.map(s => `<div class="sense"><span class="sn">${s.n}.</span><span class="pos">${s.pos_name}</span>${esc(s.definition || '')}${
+            s.examples.map(x => `<div class="ex">“${esc(x)}”</div>`).join('')}</div>`).join('')}</details>`;
+  }).catch(e => { $('thes').className = 'err'; $('thes').textContent = e.message; });
+
+  api('define', w).then(d => {
+    const el = $('def');
+    if (!d.found) { el.className = 'empty'; el.textContent = 'No English Wiktionary entry.'; return; }
+    el.className = '';
+    let html = '';
+    if (d.pronunciation.length) html += `<h3>Pronunciation</h3><div class="ipa">${d.pronunciation.map(esc).join(' · ')}</div>`;
+    let lastPos = null, open = false;
+    for (const s of d.senses) {
+      if (s.pos !== lastPos) {
+        if (open) html += '</ol>';
+        html += `<h3>${esc(s.pos)}</h3><ol>`; open = true; lastPos = s.pos;
+      }
+      html += `<li>${esc(s.def)}${s.example ? `<div class="ex">${esc(s.example)}</div>` : ''}</li>`;
+    }
+    if (open) html += '</ol>';
+    if (d.etymology.length) html += `<h3>Etymology</h3>${d.etymology.map(e => `<p>${esc(e)}</p>`).join('')}`;
+    el.innerHTML = html || '<span class="empty">Entry found, but no English senses could be read.</span>';
+  }).catch(e => { $('def').className = 'err'; $('def').textContent = e.message; });
+}
+
+$('f').addEventListener('submit', e => {
+  e.preventDefault();
+  const w = $('q').value.trim();
+  if (w) location.hash = encodeURIComponent(w);
+});
+window.addEventListener('hashchange', () => (hidePop(), lookup(decodeURIComponent(location.hash.slice(1)))));
+lookup(decodeURIComponent(location.hash.slice(1)) || 'light');
+</script>
+</body>
+</html>
