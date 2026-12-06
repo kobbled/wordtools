@@ -1,0 +1,77 @@
+# wordtools
+
+An offline rhyming dictionary, thesaurus and dictionary for a home server. It's a small FastAPI app with a single-page web UI, built for a Raspberry Pi 5 (1 GB) homelab with no internet access.
+
+| Panel | Data source | How it's read |
+|---|---|---|
+| **Pronunciation and rhymes** | [CMUdict](https://github.com/cmusphinx/cmudict) | `cmudict.dict` is indexed into SQLite (`data/cmu.db`), rebuilt automatically when the source file changes |
+| **Thesaurus** | [Open English WordNet](https://en-word.net/) 2025 (`oewn:2025`) | The [`wn`](https://github.com/goodmami/wn) package's SQLite database, mounted read-only |
+| **Dictionary** | English [Wiktionary](https://en.wiktionary.org/) ZIM | Fetched from a [kiwix-serve](https://github.com/kiwix/kiwix-tools) instance over HTTP (`/raw/...`), and the English section is parsed with Beautiful Soup |
+
+Open `/#word` to look up a word. Every word in the results links to its own lookup.
+
+## API
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/pronounce?word=` | CMUdict phones, syllable count and stress digits for each pronunciation variant |
+| `GET /api/rhymes?word=` | Perfect rhymes (matching from the last stressed vowel), grouped by syllable count |
+| `GET /api/thesaurus?word=` | WordNet senses (part of speech, definition, synonyms, antonyms, broader/narrower terms, examples) plus `groups`: synonyms, antonyms, related forms, broader and narrower words, each with the relation, sense, definition, examples and topic. Adjective synonyms follow WordNet `similar` and `also` links; satellite adjectives inherit antonyms from their head adjective (last 256 lookups cached) |
+| `GET /api/define?word=` | Wiktionary English section: IPA, senses `{pos, def, example}`, etymology (last 200 lookups cached) |
+| `GET /api/health` | Dataset status |
+| `GET /api/docs` | OpenAPI / Swagger UI |
+
+## Layout
+
+```
+app/
+  main.py          FastAPI app and endpoints
+  cmu.py           CMUdict -> SQLite rhyme index
+  wikt.py          Wiktionary (Kiwix HTML) English-section parser
+  thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
+  static/index.html  web UI (no external assets; light/dark)
+deploy/
+  compose.snippet.yml   service block for docker-compose.yml
+  Caddyfile.snippet     reverse-proxy routes (words.lab and /words/)
+Dockerfile, requirements.txt (pinned)
+```
+
+## Data it expects
+
+The data isn't in this repo. Mount it into the container:
+
+| Env var | Default | What |
+|---|---|---|
+| `CMUDICT` | `/datasets/cmudict/cmudict.dict` | CMUdict source (tested with commit `74790861f6`) |
+| `CMU_DB` | `/srv/data/cmu.db` | Where to write the derived rhyme index (needs a writable volume) |
+| `WN_DATA` | `/datasets/wordnet/wn_data` | `wn` data directory containing `wn.db` |
+| `WN_LEXICON` | `oewn:2025` | WordNet lexicon id |
+| `KIWIX_URL` | `http://kiwix:8080` | kiwix-serve base URL |
+| `WIKT_BOOK` | `wiktionary_en_all_nopic` | Wiktionary book name (kiwix-serve with `--nodatealiases`) |
+
+Build the WordNet database once with the **same `wn` version** as `requirements.txt` (the schema is version-specific):
+
+```bash
+pip install wn==1.1.1
+python -c "import wn; wn.config.data_directory='/srv/datasets/wordnet/wn_data'; wn.add('english-wordnet-2025.xml.gz')"
+```
+
+## Run
+
+With Docker Compose, next to Kiwix (see `deploy/`):
+
+```bash
+docker compose build wordtools && docker compose up -d wordtools
+```
+
+Locally, for development:
+
+```bash
+python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+CMUDICT=/path/cmudict.dict CMU_DB=./data/cmu.db WN_DATA=/path/wn_data KIWIX_URL=http://wikipi.local \
+  uvicorn app.main:app --reload --port 8000
+```
+
+## Licences of the data it reads
+
+CMUdict: BSD-2-Clause · Open English WordNet: CC BY 4.0 · Wiktionary: CC BY-SA. This repository doesn't include a licence for the code yet.
