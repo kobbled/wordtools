@@ -1,10 +1,10 @@
 """wordtools: offline rhymes, thesaurus and definitions for the homelab.
 
   /api/pronounce?word=  CMUdict phones, syllables, stress
-  /api/rhymes?word=     CMUdict perfect rhymes grouped by syllable count
+  /api/rhymes?word=     CMUdict perfect rhymes grouped by syllable count (type=near: scored near rhymes)
   /api/thesaurus?word=  WordNet (OEWN) senses + grouped synonyms/antonyms/related/broader/narrower
   /api/define?word=     Wiktionary (English section) via kiwix-serve
-  /api/related?word=&rel=   one thesaurus group as a flat word list (lemmatized fallback)
+  /api/related?word=&rel=   one thesaurus group as a flat word list (lemmatized fallback; depth=2..4 goes further out)
   /api/library/...      RiTa Lab shared library (see library.py)
   /api/health           dataset status
   /                     web UI (static/index.html)
@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse
 
 from .cmu import CMU
 from .library import router as library_router
+from .spread import spread
 from .thes import thesaurus as thesaurus_lookup
 from .wikt import parse_english
 
@@ -70,8 +71,13 @@ async def pronounce(word: str = Word):
 
 
 @app.get("/api/rhymes")
-async def rhymes(word: str = Word):
+async def rhymes(word: str = Word, type: str = Query("perfect", pattern="^(perfect|near)$"),
+                 limit: int = Query(300, ge=1, le=1000)):
+    """Perfect rhymes by syllable count, or type=near: scored near rhymes, best first (limit applies to near)."""
     w = _norm(word)
+    if type == "near":
+        found = await run_in_threadpool(CMUD.near_rhymes, w, limit)
+        return {"word": w, "type": type, "in_cmudict": bool(CMUD.pronounce(w)), "words": found}
     groups = CMUD.rhymes(w)
     return {"word": w, "in_cmudict": bool(CMUD.pronounce(w)),
             "by_syllables": [{"syllables": k, "words": v} for k, v in sorted(groups.items())]}
@@ -121,9 +127,25 @@ def _related(w: str, rel: str) -> dict:
     return {"word": w, "rel": rel, "lemmas": lemmas, "words": words}
 
 
+@lru_cache(maxsize=256)
+def _spread(w: str, rel: str, depth: int) -> dict:
+    with _WN_LOCK:
+        lemmas = _lemmas(w)
+        words, truncated = spread(EN, lemmas, rel, depth)
+    return {"word": w, "rel": rel, "depth": depth, "lemmas": lemmas, "words": words, "truncated": truncated}
+
+
 @app.get("/api/related")
-async def related(word: str = Word, rel: str = Query("synonyms", pattern="^(" + "|".join(RELATIONS) + ")$")):
-    """One thesaurus group as a flat list of {word, pos}, for RiTa Lab transforms."""
+async def related(word: str = Word,
+                  rel: str = Query("synonyms", pattern="^(" + "|".join(RELATIONS + ("sisters",)) + ")$"),
+                  depth: int = Query(1, ge=1, le=4)):
+    """One thesaurus group as a flat list of {word, pos}, for RiTa Lab transforms.
+
+    depth > 1 follows the relation further and adds each word's depth. rel=sisters gives words
+    that share a broader term. antonyms has no depth.
+    """
+    if rel == "sisters" or (depth > 1 and rel != "antonyms"):
+        return await run_in_threadpool(_spread, _norm(word), rel, depth)
     return await run_in_threadpool(_related, _norm(word), rel)
 
 

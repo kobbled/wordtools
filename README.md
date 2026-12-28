@@ -4,7 +4,7 @@ An offline rhyming dictionary, thesaurus and dictionary for a home server. It's 
 
 | Panel | Data source | How it's read |
 |---|---|---|
-| **Pronunciation and rhymes** | [CMUdict](https://github.com/cmusphinx/cmudict) | `cmudict.dict` is indexed into SQLite (`data/cmu.db`), rebuilt automatically when the source file changes |
+| **Pronunciation and rhymes** | [CMUdict](https://github.com/cmusphinx/cmudict) | `cmudict.dict` is indexed into SQLite (`data/cmu.db`), rebuilt automatically when the source file or the index schema changes |
 | **Thesaurus** | [Open English WordNet](https://en-word.net/) 2025 (`oewn:2025`) | The [`wn`](https://github.com/goodmami/wn) package's SQLite database, mounted read-only |
 | **Dictionary** | English [Wiktionary](https://en.wiktionary.org/) ZIM | Fetched from a [kiwix-serve](https://github.com/kiwix/kiwix-tools) instance over HTTP (`/raw/...`), and the English section is parsed with Beautiful Soup |
 
@@ -16,9 +16,10 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 |---|---|
 | `GET /api/pronounce?word=` | CMUdict phones, syllable count and stress digits for each pronunciation variant |
 | `GET /api/rhymes?word=` | Perfect rhymes (matching from the last stressed vowel), grouped by syllable count |
+| `GET /api/rhymes?word=&type=near&limit=` | Near rhymes, best first: `{word, syllables, stress, score, kind}`. `score` is 0–100 from phoneme features (`near.py`), cut off at 45. `kind` is `assonance` (same vowels), `consonance` (same consonants), `near`, or `stress` (same sounds, but primary vs secondary stress: *light* / *candlelight*). `limit` up to 1000, default 300 |
 | `GET /api/thesaurus?word=` | WordNet senses (part of speech, definition, synonyms, antonyms, broader/narrower terms, examples) plus `groups`: synonyms, antonyms, related forms, broader and narrower words, each with the relation, sense, definition, examples and topic. Adjective synonyms follow WordNet `similar` and `also` links; satellite adjectives inherit antonyms from their head adjective (last 256 lookups cached) |
 | `GET /api/define?word=` | Wiktionary English section: IPA, senses `{pos, def, example}`, etymology (last 200 lookups cached) |
-| `GET /api/related?word=&rel=` | One thesaurus group (`synonyms`, `antonyms`, `related`, `broader`, `narrower`) as a flat `[{word, pos}]` list. Inflected words fall back to their WordNet base form (`drifted` → `drift`). Used by RiTa Lab's `.syn()` / `.ant()` transforms |
+| `GET /api/related?word=&rel=` | One thesaurus group (`synonyms`, `antonyms`, `related`, `broader`, `narrower`) as a flat `[{word, pos}]` list. Inflected words fall back to their WordNet base form (`drifted` → `drift`). Used by RiTa Lab's `.syn()` / `.ant()` transforms. `depth=2`–`4` follows the relation further out and adds each word's `depth`; `rel=sisters` gives words that share a broader term. Both stop after 400 synsets (`truncated: true`) |
 | `GET /api/library?kind=` · `GET/PUT/DELETE /api/library/{id}` | RiTa Lab's shared library: JSON documents (saved grammars) stored as files in `LIBRARY_DIR`. Ids are `[a-z0-9-]`, 512 KB and 2,000 documents max, atomic writes. No authentication: LAN only |
 | `GET /api/health` | Dataset status |
 | `GET /api/docs` | OpenAPI / Swagger UI |
@@ -29,6 +30,8 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 app/
   main.py          FastAPI app and endpoints
   cmu.py           CMUdict -> SQLite rhyme index
+  near.py          near-rhyme scoring from phoneme features (same model as RiTa Lab's sound.js)
+  spread.py        /api/related with depth or rel=sisters: walks WordNet further out
   wikt.py          Wiktionary (Kiwix HTML) English-section parser
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
   library.py       /api/library: RiTa Lab saved grammars as JSON files
