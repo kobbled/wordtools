@@ -5,6 +5,8 @@
   /api/thesaurus?word=  WordNet (OEWN) senses + grouped synonyms/antonyms/related/broader/narrower
   /api/define?word=     Wiktionary (English section) via kiwix-serve
   /api/related?word=&rel=   one thesaurus group as a flat word list (lemmatized fallback; depth=2..4 goes further out)
+  /api/senses?word=     a word's WordNet senses with their roots (tree.n.01)
+  /api/branch?root=     every word under one sense, for RiTa Lab's pool builder
   /api/corpus/wiki?title=   plain text of a Wikipedia article or Wiktionary entry, for RiTa Lab's corpora
   /api/library/...      RiTa Lab shared library (see library.py)
   /api/health           dataset status
@@ -24,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
+from .branch import ROOT_RE, branch, find, senses
 from .cmu import CMU
 from .library import router as library_router
 from .spread import spread
@@ -150,6 +153,38 @@ async def related(word: str = Word,
     if rel == "sisters" or (depth > 1 and rel != "antonyms"):
         return await run_in_threadpool(_spread, _norm(word), rel, depth)
     return await run_in_threadpool(_related, _norm(word), rel)
+
+
+@app.get("/api/senses")
+def word_senses(word: str = Word):
+    """The WordNet senses of a word. Each has a root (tree.n.01) that /api/branch takes."""
+    w = _norm(word)
+    with _WN_LOCK:
+        lemmas = _lemmas(w)
+        return {"word": w, "lemmas": lemmas, "senses": senses(EN, lemmas)}
+
+
+@lru_cache(maxsize=12)  # a big branch is about 1 MB
+def _branch(root: str, depth: int) -> dict | None:
+    with _WN_LOCK:
+        start = find(EN, root)
+        if start is None:
+            return None
+        words, truncated = branch(EN, start, depth)
+        return {"root": root, "definition": start.definition() or "", "pos": root.rsplit(".", 2)[1],
+                "words": words, "truncated": truncated}
+
+
+@app.get("/api/branch")
+def word_branch(root: str = Query(..., min_length=5, max_length=80), depth: int = Query(12, ge=1, le=12)):
+    """Every word under one WordNet sense, nearest first: {word, depth, main}. Stops after 2,000 synsets."""
+    r = _norm(root)
+    if not ROOT_RE.match(r):
+        raise HTTPException(422, "root looks like tree.n.01: a word, n v a or r, and the sense number from /api/senses")
+    found = _branch(r, depth)
+    if found is None:
+        raise HTTPException(404, f"no WordNet sense {r}")
+    return found
 
 
 _CACHE: "OrderedDict[str, dict]" = OrderedDict()

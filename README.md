@@ -20,7 +20,9 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 | `GET /api/thesaurus?word=` | WordNet senses (part of speech, definition, synonyms, antonyms, broader/narrower terms, examples) plus `groups`: synonyms, antonyms, related forms, broader and narrower words, each with the relation, sense, definition, examples and topic. Adjective synonyms follow WordNet `similar` and `also` links; satellite adjectives inherit antonyms from their head adjective (last 256 lookups cached) |
 | `GET /api/define?word=` | Wiktionary English section: IPA, senses `{pos, def, example}`, etymology (last 200 lookups cached) |
 | `GET /api/related?word=&rel=` | One thesaurus group (`synonyms`, `antonyms`, `related`, `broader`, `narrower`) as a flat `[{word, pos}]` list. Inflected words fall back to their WordNet base form (`drifted` → `drift`). Used by RiTa Lab's `.syn()` / `.ant()` transforms. `depth=2`–`4` follows the relation further out and adds each word's `depth`; `rel=sisters` gives words that share a broader term. Both stop after 400 synsets (`truncated: true`) |
-| `GET /api/library?kind=` · `GET/PUT/DELETE /api/library/{id}` | RiTa Lab's shared library: JSON documents (saved grammars) stored as files in `LIBRARY_DIR`. Ids are `[a-z0-9-]`, 512 KB and 2,000 documents max, atomic writes. No authentication: LAN only |
+| `GET /api/senses?word=` | Each WordNet sense of a word: `{root, pos, definition, words, narrower}`. The root (`tree.n.01`) is the word, `n v a r`, and the sense's number in this list, which can differ from Princeton WordNet's |
+| `GET /api/branch?root=tree.n.01&depth=` | Every word under one sense, nearest first: `{word, depth, main}`. `main` means it's the word's first sense. Adjectives follow `similar` links. Stops after 2,000 synsets (`truncated: true`). Used by RiTa Lab's pool builder |
+| `GET /api/library?kind=` · `GET/PUT/DELETE /api/library/{id}` | RiTa Lab's shared library: JSON documents (saved grammars and word pools) stored as files in `LIBRARY_DIR`. Ids are `[a-z0-9-]`, 512 KB and 2,000 documents max, atomic writes. No authentication: LAN only |
 | `GET /api/corpus/wiki?title=&book=` | A Wikipedia article as plain text, or with `book=wiktionary` a word's definitions, examples and etymology: `{found, title, text, words, truncated, disambiguation, options, licence}`. If there's no such page, `{found: false, suggestions}`. A cold article can take most of a minute on the Pi (last 12 cached) |
 | `GET /api/health` | Dataset status |
 | `GET /api/docs` | OpenAPI / Swagger UI |
@@ -33,6 +35,7 @@ app/
   cmu.py           CMUdict -> SQLite rhyme index
   near.py          near-rhyme scoring from phoneme features (same model as RiTa Lab's sound.js)
   spread.py        /api/related with depth or rel=sisters: walks WordNet further out
+  branch.py        /api/senses and /api/branch: everything under one WordNet sense
   wikt.py          Wiktionary (Kiwix HTML) English-section parser
   wiki.py          Wikipedia (Kiwix HTML) article -> plain text
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
