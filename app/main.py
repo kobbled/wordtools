@@ -5,6 +5,7 @@
   /api/thesaurus?word=  WordNet (OEWN) senses + grouped synonyms/antonyms/related/broader/narrower
   /api/define?word=     Wiktionary (English section) via kiwix-serve
   /api/related?word=&rel=   one thesaurus group as a flat word list (lemmatized fallback; depth=2..4 goes further out)
+  /api/corpus/wiki?title=   plain text of a Wikipedia article or Wiktionary entry, for RiTa Lab's corpora
   /api/library/...      RiTa Lab shared library (see library.py)
   /api/health           dataset status
   /                     web UI (static/index.html)
@@ -14,7 +15,7 @@ import threading
 from functools import lru_cache
 from collections import OrderedDict
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 import wn
@@ -27,10 +28,12 @@ from .cmu import CMU
 from .library import router as library_router
 from .spread import spread
 from .thes import thesaurus as thesaurus_lookup
+from .wiki import article, entry, spellings
 from .wikt import parse_english
 
 KIWIX_URL = os.environ.get("KIWIX_URL", "http://kiwix:8080")
 WIKT_BOOK = os.environ.get("WIKT_BOOK", "wiktionary_en_all_nopic")
+WIKI_BOOK = os.environ.get("WIKI_BOOK", "wikipedia_en_all_maxi")
 WN_DATA = os.environ.get("WN_DATA", "/datasets/wordnet/wn_data")
 WN_LEXICON = os.environ.get("WN_LEXICON", "oewn:2025")
 CMUDICT = os.environ.get("CMUDICT", "/datasets/cmudict/cmudict.dict")
@@ -61,7 +64,7 @@ async def index():
 
 @app.get("/api/health")
 async def health():
-    return {"cmudict_words": CMUD.words, "wordnet": WN_LEXICON, "kiwix": KIWIX_URL, "wiktionary": WIKT_BOOK}
+    return {"cmudict_words": CMUD.words, "wordnet": WN_LEXICON, "kiwix": KIWIX_URL, "wiktionary": WIKT_BOOK, "wikipedia": WIKI_BOOK}
 
 
 @app.get("/api/pronounce")
@@ -176,4 +179,69 @@ async def define(word: str = Word):
     _CACHE[w] = result
     if len(_CACHE) > 200:
         _CACHE.popitem(last=False)
+    return result
+
+
+async def _raw(book: str, page: str) -> str | None:
+    """HTML of a page, following Kiwix's redirects (they point at /content/<book>/<page>). None if it isn't there."""
+    for _ in range(4):
+        r = await KIWIX.get(f"/raw/{book}/content/{quote(page, safe='')}")
+        if r.status_code == 200:
+            return r.text
+        prefix = f"/content/{book}/"
+        where = urlsplit(r.headers.get("location", "")).path
+        if not r.is_redirect or prefix not in where:
+            return None
+        page = unquote(where.split(prefix, 1)[1])
+    return None
+
+
+async def _suggest(book: str, term: str) -> list[str]:
+    r = await KIWIX.get("/suggest", params={"content": book, "term": term, "count": 10})
+    if r.status_code != 200:
+        return []
+    return [x["value"] for x in r.json() if x.get("kind") == "path"]
+
+
+_TEXTS: "OrderedDict[tuple[str, str], dict]" = OrderedDict()  # small: a long article is 100 KB of text
+
+
+@app.get("/api/corpus/wiki")
+async def corpus_wiki(title: str = Query(..., min_length=1, max_length=200),
+                      book: str = Query("wikipedia", pattern="^(wikipedia|wiktionary)$")):
+    """Running text of a Wikipedia article, or the English definitions and examples of a Wiktionary entry.
+
+    found=false comes with suggestions (titles). A disambiguation page comes with options (titles).
+    """
+    name = title.strip()
+    if not name:
+        raise HTTPException(422, "title is empty")
+    key = (book, name)
+    if key in _TEXTS:
+        _TEXTS.move_to_end(key)
+        return _TEXTS[key]
+    zim = WIKI_BOOK if book == "wikipedia" else WIKT_BOOK
+    result = None
+    try:
+        pages = spellings(name) if book == "wikipedia" else list(dict.fromkeys([name.replace(" ", "_"), name.lower().replace(" ", "_")]))
+        for page in pages:
+            html = await _raw(zim, page)
+            if html is None:
+                continue
+            if book == "wikipedia":
+                found = await run_in_threadpool(article, html)
+            else:
+                text = entry(await run_in_threadpool(parse_english, html))
+                found = {"title": page.replace("_", " "), "text": text, "words": len(text.split()),
+                         "truncated": False, "disambiguation": False, "options": []}
+            if found["text"] or found["options"]:
+                result = {"book": book, "found": True, "licence": "CC BY-SA 4.0", **found}
+                break
+        if result is None:
+            result = {"book": book, "found": False, "title": name, "suggestions": await _suggest(zim, name)}
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"kiwix unreachable: {e}") from e
+    _TEXTS[key] = result
+    if len(_TEXTS) > 12:
+        _TEXTS.popitem(last=False)
     return result

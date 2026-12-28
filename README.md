@@ -21,6 +21,7 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 | `GET /api/define?word=` | Wiktionary English section: IPA, senses `{pos, def, example}`, etymology (last 200 lookups cached) |
 | `GET /api/related?word=&rel=` | One thesaurus group (`synonyms`, `antonyms`, `related`, `broader`, `narrower`) as a flat `[{word, pos}]` list. Inflected words fall back to their WordNet base form (`drifted` → `drift`). Used by RiTa Lab's `.syn()` / `.ant()` transforms. `depth=2`–`4` follows the relation further out and adds each word's `depth`; `rel=sisters` gives words that share a broader term. Both stop after 400 synsets (`truncated: true`) |
 | `GET /api/library?kind=` · `GET/PUT/DELETE /api/library/{id}` | RiTa Lab's shared library: JSON documents (saved grammars) stored as files in `LIBRARY_DIR`. Ids are `[a-z0-9-]`, 512 KB and 2,000 documents max, atomic writes. No authentication: LAN only |
+| `GET /api/corpus/wiki?title=&book=` | A Wikipedia article as plain text, or with `book=wiktionary` a word's definitions, examples and etymology: `{found, title, text, words, truncated, disambiguation, options, licence}`. If there's no such page, `{found: false, suggestions}`. A cold article can take most of a minute on the Pi (last 12 cached) |
 | `GET /api/health` | Dataset status |
 | `GET /api/docs` | OpenAPI / Swagger UI |
 
@@ -33,6 +34,7 @@ app/
   near.py          near-rhyme scoring from phoneme features (same model as RiTa Lab's sound.js)
   spread.py        /api/related with depth or rel=sisters: walks WordNet further out
   wikt.py          Wiktionary (Kiwix HTML) English-section parser
+  wiki.py          Wikipedia (Kiwix HTML) article -> plain text
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
   library.py       /api/library: RiTa Lab saved grammars as JSON files
   static/index.html  web UI (no external assets; light/dark)
@@ -55,6 +57,7 @@ The data isn't in this repo. Mount it into the container:
 | `WN_LEXICON` | `oewn:2025` | WordNet lexicon id |
 | `KIWIX_URL` | `http://kiwix:8080` | kiwix-serve base URL |
 | `WIKT_BOOK` | `wiktionary_en_all_nopic` | Wiktionary book name (kiwix-serve with `--nodatealiases`) |
+| `WIKI_BOOK` | `wikipedia_en_all_maxi` | Wikipedia book name |
 | `LIBRARY_DIR` | `/srv/library` | Where `/api/library` stores documents (needs a writable volume; back it up) |
 
 Build the WordNet database once with the **same `wn` version** as `requirements.txt` (the schema is version-specific):
@@ -96,7 +99,7 @@ Don't edit files on the Pi: its clone only fast-forwards. `data/` (derived CMUdi
 
 ## Licences of the data it reads
 
-CMUdict: BSD-2-Clause · Open English WordNet: CC BY 4.0 · Wiktionary: CC BY-SA. This repository doesn't include a licence for the code yet.
+CMUdict: BSD-2-Clause · Open English WordNet: CC BY 4.0 · Wiktionary and Wikipedia: CC BY-SA. This repository doesn't include a licence for the code yet.
 
 ## Notes
 
