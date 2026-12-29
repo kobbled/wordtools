@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 LIB_DIR = Path(os.environ.get("LIBRARY_DIR", "/srv/library"))
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
-KINDS = {"grammar", "pool", "output"}
+KINDS = {"grammar", "pool", "output", "table"}
 MAX_BYTES = 512 * 1024
 MAX_ITEMS = 2000
 
