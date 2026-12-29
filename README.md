@@ -41,6 +41,8 @@ app/
   wikt.py          Wiktionary (Kiwix HTML) English-section parser
   wiki.py          Wikipedia (Kiwix HTML) article -> plain text
   gutenberg.py     /api/gutenberg: catalogue in SQLite, full-text search, book page -> plain text
+  corpus.py        collections of Gutenberg books -> text files (run by hand, see "Collections")
+  collections.json the collections: Keats, Austen, Gothic novels...
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
   library.py       /api/library: RiTa Lab saved grammars as JSON files
   static/index.html  web UI (no external assets; light/dark)
@@ -66,6 +68,7 @@ The data isn't in this repo. Mount it into the container:
 | `WIKI_BOOK` | `wikipedia_en_all_maxi` | Wikipedia book name |
 | `GUTENBERG_BOOK` | `gutenberg_en_all` | Project Gutenberg book name. Optional: without it, `/api/gutenberg` answers 404 |
 | `GUTENBERG_DB` | `/srv/data/gutenberg.db` | Where to write the book catalogue (9 MB, rebuilt from the library when its date changes) |
+| `CORPUS_DIR` | `/srv/data/corpus` | Where `app.corpus` writes its text files (53 MB; can be rebuilt) |
 | `LIBRARY_DIR` | `/srv/library` | Where `/api/library` stores documents (needs a writable volume; back it up) |
 
 Build the WordNet database once with the **same `wn` version** as `requirements.txt` (the schema is version-specific):
@@ -74,6 +77,21 @@ Build the WordNet database once with the **same `wn` version** as `requirements.
 pip install wn==1.1.1
 python -c "import wn; wn.config.data_directory='/srv/datasets/wordnet/wn_data'; wn.add('english-wordnet-2025.xml.gz')"
 ```
+
+## Collections
+
+`app/collections.json` lists authors' books by Project Gutenberg number (find them with `/api/gutenberg/search`). This saves them as text files, for author models and concordances:
+
+```bash
+cd /srv/compose && docker compose exec wordtools python -m app.corpus
+```
+
+It writes `CORPUS_DIR/<collection>/<number>.txt` and an `index.json` with titles and word counts. Run it again after changing the list: only the collections that changed are built (all of them after a change to the code). Name some to build only those, and use `--force` to build again.
+
+- `kind: verse` keeps only the poems, so prefaces and editors' notes go. Verse line numbers go too.
+- `kind: prose` starts at the first real paragraph.
+- Passages that are in more than one book of a collection are kept once.
+- Books that aren't in the public domain are refused. That's Project Gutenberg's "Public domain in the USA": check the author's dates for other countries.
 
 ## Run
 

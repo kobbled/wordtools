@@ -1,0 +1,20 @@
+{
+  "keats":     {"name": "John Keats", "kind": "verse", "books": [8209, 24280, 23684]},
+  "shelley":   {"name": "Percy Bysshe Shelley", "kind": "verse", "books": [4800]},
+  "wordsworth": {"name": "William Wordsworth", "kind": "verse", "books": [8905, 8912, 8774, 8824]},
+  "coleridge": {"name": "Samuel Taylor Coleridge", "kind": "verse", "books": [8208]},
+  "byron":     {"name": "Lord Byron", "kind": "verse", "books": [5131, 21700]},
+  "blake":     {"name": "William Blake", "kind": "verse", "books": [574]},
+  "shakespeare-sonnets": {"name": "Shakespeare’s Sonnets", "kind": "verse", "books": [1041]},
+  "poe-poems": {"name": "Edgar Allan Poe: poems", "kind": "verse", "books": [10031]},
+  "whitman":   {"name": "Walt Whitman", "kind": "verse", "wrapped": true, "books": [1322]},
+  "dickinson": {"name": "Emily Dickinson", "kind": "verse", "books": [12242]},
+  "king-james-bible": {"name": "King James Bible", "kind": "prose", "remove": "\\b\\d{1,3}:\\d{1,3}\\s*", "books": [10]},
+  "austen":    {"name": "Jane Austen", "kind": "prose", "books": [161, 42671, 141, 158, 121, 105, 946]},
+  "dickens":   {"name": "Charles Dickens", "kind": "prose", "books": [580, 730, 967, 700, 917, 46, 968, 821, 766, 1023, 786, 963, 98, 1400, 883, 564]},
+  "poe-tales": {"name": "Edgar Allan Poe: tales", "kind": "prose", "books": [2147, 2148, 2149, 2150]},
+  "gothic":    {"name": "Gothic novels", "kind": "prose", "books": [696, 7371, 64701, 3268, 601, 84, 14851, 10007, 345]},
+  "lovecraft": {"name": "H. P. Lovecraft", "kind": "prose", "books": [73182, 73233, 73230, 73181, 73177, 72966, 70652, 70486, 70478, 71167, 68553, 68547, 68283, 68236, 50133, 31469, 73547]},
+  "wells":     {"name": "H. G. Wells: science fiction", "kind": "prose", "books": [35, 159, 5230, 36, 1013, 11696, 780, 1059, 12163, 27365, 11870]},
+  "verne":     {"name": "Jules Verne", "kind": "prose", "books": [3526, 3748, 83, 164, 103, 1268, 1353, 2083, 3808]}
+}

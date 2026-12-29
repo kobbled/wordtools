@@ -100,7 +100,7 @@ _LOCK = threading.Lock()
 _checked = False
 
 
-def _catalogue() -> sqlite3.Connection:
+def catalogue() -> sqlite3.Connection:
     """The catalogue, built on first use (a few seconds) and checked against the library once after each start."""
     global _checked
     with _LOCK:
@@ -167,7 +167,7 @@ def search(q: Words = "", author: Words = "", title: Words = "", subject: Words 
         args.append(shelf.upper())
     if not where and not fold(subject):
         raise HTTPException(422, "say what to look for: q, title, author, subject or shelf")
-    con = _catalogue()
+    con = catalogue()
     try:
         date = con.execute("SELECT value FROM meta WHERE key='date'").fetchone()[0]
         test = " AND ".join(where) or "1"
@@ -190,14 +190,14 @@ def search(q: Words = "", author: Words = "", title: Words = "", subject: Words 
 # ---------- text ----------
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-SKIP_TAGS = {"head", "style", "script", "figure", "figcaption", "noscript", "svg", "math", "audio", "video", "table",
-             "h1", "h2", "h3", "h4", "h5", "h6", "sup", "nav"}
+LAYOUT = {"table", "h1", "h2", "h3", "h4", "h5", "h6"}     # skipped, unless the book itself turns out to be in them
+SKIP_TAGS = LAYOUT | {"head", "style", "script", "figure", "figcaption", "noscript", "svg", "math", "audio", "video", "sup", "nav"}
 SKIP_IDS = {"pg-header", "pg-footer"}      # the project's own opening and licence
 _SKIP_CLASS = re.compile(
     r"^(page?_?(nos?|nums?|numbers?|breaks?)|pgnum|pageref|folio|pb|line_?(nos?|nums?|numbers?)|ln|fnanchor|foot_?notes?|fn|endnotes?|"
     r"trans(criber)?s?_?-?notes?|tnotes?|tnbox|sidenotes?|side_?note|caption\w*|figcenter|figleft|figright|illus\w*|image|toc|contents|"
     r"title_?page|covernote|x-ebookmaker-drop|zim_\w+)$", re.I)
-PARAS = {"p", "li", "blockquote", "dd", "dt", "pre", "ul", "ol", "dl", "section", "article", "body", "hr"}
+PARAS = {"p", "td", "th", "tr", "li", "blockquote", "dd", "dt", "pre", "ul", "ol", "dl", "section", "article", "body", "hr"}
 _STANZA = re.compile(r"^(stanza|poem|poetry|chapter|lg|linegroup|verse-?group|group)$", re.I)
 
 _MARKS = re.compile(r"\[(?:pg|p|page)?\.?\s*\d+\]|\{\d+\}|\[\*+\]|\[Illustration[^\]]*\]|\[(?:Foot)?note[^\]]*\]", re.I)
@@ -218,8 +218,10 @@ def _heading(line: str) -> bool:
 class Reader(HTMLParser):
     """Running text of a book page, fed in pieces. Lines of verse stay lines, and a blank line ends a paragraph or stanza."""
 
-    def __init__(self, limit: int = MAX_CHARS):
+    def __init__(self, limit: int = MAX_CHARS, layout: bool = False):
         super().__init__(convert_charrefs=True)
+        self.skipped = SKIP_TAGS - LAYOUT if layout else SKIP_TAGS
+        self.lost = 0                  # letters skipped in tables and headings
         self.limit, self.size, self.full = limit, 0, False
         self.title = self.rights = ""
         self.blocks: list[str] = []
@@ -286,7 +288,7 @@ class Reader(HTMLParser):
         classes = (a.get("class") or "").split()
         if tag == "body":
             pass
-        elif tag in SKIP_TAGS or a.get("id") in SKIP_IDS or any(_SKIP_CLASS.match(c) for c in classes):
+        elif tag in self.skipped or a.get("id") in SKIP_IDS or any(_SKIP_CLASS.match(c) for c in classes):
             if tag not in ("span", "a", "sup"):
                 self._block()
             self._skip.append(tag)
@@ -321,6 +323,8 @@ class Reader(HTMLParser):
 
     def handle_data(self, data):
         if self._skip:
+            if self._skip[0] in LAYOUT:
+                self.lost += len(data) - data.count(" ")
             return
         n = len(data) - data.count(" ")
         self._chars += n
@@ -343,6 +347,26 @@ class Reader(HTMLParser):
         return "\n\n".join(self.blocks)
 
 
+def read(row: sqlite3.Row, limit: int = MAX_CHARS) -> Reader | None:
+    """Read a book from Kiwix. None if it isn't there."""
+    path = f"/raw/{BOOK}/content/{quote(address(row['title'], row['id']), safe='')}"
+    for layout in (False, True):
+        reader = Reader(limit, layout)
+        with _HTTP.stream("GET", path) as r:
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            for piece in r.iter_text(65536):
+                reader.feed(piece)
+                if reader.full:
+                    break
+        reader.result()
+        # a few old pages keep the whole book in a table, or in a heading that's never closed
+        if reader.lost <= reader.size:
+            break
+    return reader
+
+
 _READING = threading.Lock()                          # one book at a time: they can be big
 _BOOKS: "OrderedDict[int, dict]" = OrderedDict()     # the last two
 
@@ -351,7 +375,7 @@ _BOOKS: "OrderedDict[int, dict]" = OrderedDict()     # the last two
 def text(id: int = Query(..., ge=1, le=10_000_000)):
     """A book as plain text, without the licence, contents, headings, notes and page numbers:
     {found, id, title, author, shelf, text, words, truncated, verse, rights}."""
-    con = _catalogue()
+    con = catalogue()
     try:
         row = con.execute("SELECT * FROM book WHERE id = ?", (id,)).fetchone()
     finally:
@@ -362,18 +386,12 @@ def text(id: int = Query(..., ge=1, le=10_000_000)):
         if id in _BOOKS:
             _BOOKS.move_to_end(id)
             return _BOOKS[id]
-        reader = Reader()
         try:
-            with _HTTP.stream("GET", f"/raw/{BOOK}/content/{quote(address(row['title'], id), safe='')}") as r:
-                if r.status_code == 404:
-                    return {"found": False, "id": id}
-                r.raise_for_status()
-                for piece in r.iter_text(65536):
-                    reader.feed(piece)
-                    if reader.full:
-                        break
+            reader = read(row)
         except httpx.HTTPError as e:
             raise HTTPException(502, f"kiwix unreachable: {e}") from e
+        if reader is None:
+            return {"found": False, "id": id}
         words = reader.result()
         result = {"found": True, **_card(row), "text": words, "words": len(words.split()), "truncated": reader.full,
                   "verse": reader.verse * 2 > reader.size, "rights": reader.rights}
