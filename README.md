@@ -24,6 +24,8 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 | `GET /api/branch?root=tree.n.01&depth=` | Every word under one sense, nearest first: `{word, depth, main}`. `main` means it's the word's first sense. Adjectives follow `similar` links. Stops after 2,000 synsets (`truncated: true`). Used by RiTa Lab's pool builder |
 | `GET /api/library?kind=` · `GET/PUT/DELETE /api/library/{id}` | RiTa Lab's shared library: JSON documents (saved grammars, word pools and dice tables) stored as files in `LIBRARY_DIR`. Ids are `[a-z0-9-]`, 512 KB and 2,000 documents max, atomic writes. No authentication: LAN only |
 | `GET /api/corpus/wiki?title=&book=` | A Wikipedia article as plain text, or with `book=wiktionary` a word's definitions, examples and etymology: `{found, title, text, words, truncated, disambiguation, options, licence}`. If there's no such page, `{found: false, suggestions}`. A cold article can take most of a minute on the Pi (last 12 cached) |
+| `GET /api/gutenberg/search?q=&author=&title=&subject=&shelf=&limit=&offset=` | Project Gutenberg books: `{total, books: [{id, title, author, shelf}], date}`, most read first. `q` looks in titles and authors. `subject` looks inside the books with Kiwix's full-text index: best match first, among the top 60 (140 with other filters), and 3 to 10 seconds on the Pi (last 64 cached). `shelf` is a Library of Congress class (`PR`, `PS`, `Q`…): the library has no finer subjects |
+| `GET /api/gutenberg/text?id=` | A book as plain text: `{found, id, title, author, shelf, text, words, truncated, verse, rights}`. The licence, contents, headings, notes, tables and page numbers are left out. Lines of verse stay lines, and a blank line ends a stanza or paragraph. Stops at 3.5 million characters (last 2 cached) |
 | `GET /api/health` | Dataset status |
 | `GET /api/docs` | OpenAPI / Swagger UI |
 
@@ -38,6 +40,7 @@ app/
   branch.py        /api/senses and /api/branch: everything under one WordNet sense
   wikt.py          Wiktionary (Kiwix HTML) English-section parser
   wiki.py          Wikipedia (Kiwix HTML) article -> plain text
+  gutenberg.py     /api/gutenberg: catalogue in SQLite, full-text search, book page -> plain text
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
   library.py       /api/library: RiTa Lab saved grammars as JSON files
   static/index.html  web UI (no external assets; light/dark)
@@ -61,6 +64,8 @@ The data isn't in this repo. Mount it into the container:
 | `KIWIX_URL` | `http://kiwix:8080` | kiwix-serve base URL |
 | `WIKT_BOOK` | `wiktionary_en_all_nopic` | Wiktionary book name (kiwix-serve with `--nodatealiases`) |
 | `WIKI_BOOK` | `wikipedia_en_all_maxi` | Wikipedia book name |
+| `GUTENBERG_BOOK` | `gutenberg_en_all` | Project Gutenberg book name. Optional: without it, `/api/gutenberg` answers 404 |
+| `GUTENBERG_DB` | `/srv/data/gutenberg.db` | Where to write the book catalogue (9 MB, rebuilt from the library when its date changes) |
 | `LIBRARY_DIR` | `/srv/library` | Where `/api/library` stores documents (needs a writable volume; back it up) |
 
 Build the WordNet database once with the **same `wn` version** as `requirements.txt` (the schema is version-specific):

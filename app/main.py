@@ -8,6 +8,8 @@
   /api/senses?word=     a word's WordNet senses with their roots (tree.n.01)
   /api/branch?root=     every word under one sense, for RiTa Lab's pool builder
   /api/corpus/wiki?title=   plain text of a Wikipedia article or Wiktionary entry, for RiTa Lab's corpora
+  /api/gutenberg/search?q=&author=&title=&subject=&shelf=   Project Gutenberg books (see gutenberg.py)
+  /api/gutenberg/text?id=   a book as plain text
   /api/library/...      RiTa Lab shared library (see library.py)
   /api/health           dataset status
   /                     web UI (static/index.html)
@@ -28,6 +30,7 @@ from fastapi.responses import FileResponse
 
 from .branch import ROOT_RE, branch, find, senses
 from .cmu import CMU
+from .gutenberg import router as gutenberg_router
 from .library import router as library_router
 from .spread import spread
 from .thes import thesaurus as thesaurus_lookup
@@ -51,6 +54,7 @@ KIWIX = httpx.AsyncClient(base_url=KIWIX_URL, timeout=60)
 
 app = FastAPI(title="wordtools", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.include_router(library_router)
+app.include_router(gutenberg_router)
 MORPHY = wn.morphy.Morphy(EN)
 
 Word = Query(..., min_length=1, max_length=64)
