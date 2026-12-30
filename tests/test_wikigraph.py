@@ -1,5 +1,7 @@
 """The Wikipedia graph: tools/build_wikigraph.py and app/wikigraph.py, on a made-up clickstream and a pretend Kiwix."""
 import sqlite3
+import threading
+import time
 from urllib.parse import unquote
 
 import httpx
@@ -139,6 +141,26 @@ def test_suggestions_when_kiwix_is_slow(db, monkeypatch):
     client = served(db, monkeypatch, slow)
     assert names(client, "sonn") == ["Sonnet"]
     assert client.get("/api/wiki/suggest", params={"q": "zzz"}).status_code == 502
+
+
+def test_only_the_newest_search_waits_for_kiwix(db, monkeypatch):
+    asked, go = [], threading.Event()
+
+    def busy(request):
+        asked.append(request.url.params["term"])
+        go.wait(5)
+        return httpx.Response(200, json=[{"value": "Late", "path": "Late", "kind": "path"}])
+    served(db, monkeypatch, busy)
+    assert wikigraph._titles("one", 5, 0.05) == ()              # Kiwix is still on it
+    got = {}
+    waiting = [threading.Thread(target=lambda q=q: got.update({q: wikigraph._titles(q, 5, 5)})) for q in ("two", "three")]
+    for t in waiting:
+        t.start()
+        time.sleep(0.05)
+    go.set()
+    for t in waiting:
+        t.join()
+    assert asked == ["one", "three"] and got == {"two": (), "three": (("Late", "Late"),)}
 
 
 def test_without_a_database(tmp_path, monkeypatch):

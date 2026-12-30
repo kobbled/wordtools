@@ -62,6 +62,7 @@ app.include_router(library_router)
 app.include_router(gutenberg_router)
 app.include_router(books.router)
 app.include_router(wikigraph.router)
+threading.Thread(target=books.warm, daemon=True).start()
 MORPHY = wn.morphy.Morphy(EN)
 
 Word = Query(..., min_length=1, max_length=64)

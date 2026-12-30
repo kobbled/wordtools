@@ -208,7 +208,7 @@ $("graph").addEventListener("pointerdown", (e) => { if (!e.target.closest(".node
 
 // ---------- search ----------
 
-let options = [], picked = -1, typing;
+let options = [], picked = -1, typing, optionsFor = "";
 
 function choose(i) {
   picked = i;
@@ -233,6 +233,7 @@ box.addEventListener("input", () => {
     const found = await ask("suggest", { q, limit: 10 }).catch(() => []);
     if (typing !== mine) return;
     options = found;
+    optionsFor = q;
     list.replaceChildren(...found.map((s, i) => {
       const li = document.createElement("li");
       li.id = `s${i}`;
@@ -259,7 +260,8 @@ $("search").addEventListener("submit", (e) => {
   const q = box.value.trim();
   // what's typed, unless it's only the start of the first suggestion
   const exact = options.find((o) => o.name.toLowerCase() === q.toLowerCase());
-  if (q) search((options[picked] || exact || options[0])?.title || q);
+  const first = optionsFor === q ? options[0] : null; // not one for fewer letters, when Enter comes quickly
+  if (q) search((options[picked] || exact || first)?.title || q);
 });
 
 function search(title) {

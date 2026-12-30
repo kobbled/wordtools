@@ -173,8 +173,14 @@ def test_shelves_and_names(client):
     assert client.get("/api/books/names", params={"kind": "subject", "q": "whal"}).json() == [{"name": "Whales -- Fiction", "n": 2}]
 
 
+def test_warming_up(client):
+    books.warm()
+    assert books._shelves.cache_info().currsize == 1
+
+
 def test_without_a_database(tmp_path, monkeypatch):
     client = served(str(tmp_path / "missing.db"), monkeypatch)
+    books.warm()                                                # does nothing, quietly
     assert books.ready() is None
     for path in ("", "/shelves", "/1", "/names?kind=author&q=a"):
         r = client.get("/api/books" + path)

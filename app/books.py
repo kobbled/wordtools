@@ -198,6 +198,13 @@ def _shelves() -> list[dict]:
     return out
 
 
+def warm() -> None:
+    """Read what the front page needs before anyone opens it: the first time takes the Pi's hard disk several seconds."""
+    if ready():
+        _shelves()
+        books(category=[], sort="", seed=1, limit=48, offset=0)
+
+
 @router.get("/shelves")
 def shelves():
     """The front page: rows of the most read books in a choice of categories. {shelves: [{kind, name, total, books}]}"""

@@ -8,6 +8,8 @@ import os
 import random
 import re
 import sqlite3
+import threading
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import closing
 from functools import lru_cache
 from html import unescape
@@ -36,6 +38,7 @@ TOPICS = {
 
 router = APIRouter(prefix="/api/wiki")
 _HTTP = httpx.Client(base_url=KIWIX_URL, timeout=60)
+_ONE, _TURN, _next = ThreadPoolExecutor(1), threading.Lock(), None      # see _titles
 
 
 def ready() -> str | None:
@@ -194,6 +197,27 @@ def summary(title: str = Title):
     return found
 
 
+@lru_cache(maxsize=512)
+def _ask(q: str, limit: int) -> tuple[tuple[str, str], ...]:
+    r = _HTTP.get("/suggest", params={"content": BOOK, "term": q, "count": limit})
+    found = r.json() if r.status_code == 200 else []
+    return tuple((unescape(x["path"]), unescape(x["value"])) for x in found if x.get("kind") == "path")
+
+
+def _titles(q: str, limit: int, wait: float) -> tuple[tuple[str, str], ...]:
+    """Kiwix's suggestions, or none if they take too long. A short prefix can take it 10 seconds, and it only has two threads,
+    which articles need: so one search at a time, and only the newest waits for its turn."""
+    global _next
+    with _TURN:
+        if _next:
+            _next.cancel()          # does nothing to one that's already running
+        _next = mine = _ONE.submit(_ask, q, limit)
+    try:
+        return mine.result(wait)
+    except (TimeoutError, CancelledError):
+        return ()
+
+
 @router.get("/suggest")
 def suggest(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(10, ge=1, le=30)):
     """Titles for what's typed: [{title, name}]. Well-read articles that start with it, then Kiwix's own, which know every
@@ -208,13 +232,11 @@ def suggest(q: str = Query(..., min_length=1, max_length=200), limit: int = Quer
     if len(found) >= min(limit, 5):       # enough, without waiting for the disk
         return [{"title": t, "name": n} for t, n in found.items()]
     try:
-        r = _HTTP.get("/suggest", params={"content": BOOK, "term": q, "count": limit}, timeout=1.5 if found else 60)
-        more = r.json() if r.status_code == 200 else []
+        more = _titles(q, limit, 1.5 if found else 30)
     except httpx.HTTPError as e:
         if not found:
             raise HTTPException(502, f"kiwix unreachable: {e}") from e
-        more = []
-    more = [(unescape(x["path"]), unescape(x["value"])) for x in more if x.get("kind") == "path"]
+        more = ()
     more = [(t, n) for t, n in more if not _SPECIAL.match(t)]
     same = [(t, n) for t, n in more if fold(n.replace("_", " ")) == key]          # a redirect such as "WWII" is just what was meant
     if same and not any(fold(n.replace("_", " ")) == key for n in found.values()):
