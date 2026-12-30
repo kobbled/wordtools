@@ -10,6 +10,16 @@ An offline rhyming dictionary, thesaurus and dictionary for a home server. It's 
 
 Open `/#word` to look up a word. Every word in the results links to its own lookup.
 
+It also has three pages for the Kiwix server next to it, which Caddy puts on Kiwix's own address (see `deploy/Caddyfile.snippet`):
+
+| Page | What it is |
+|---|---|
+| `/` | A front page: one search box, and a card for each part of the server |
+| `/graph/` | Wikipedia as a graph beside the article. The neighbours are the articles readers went to and came from, and the graph follows the links you click. Right-click or long-press centres it on an article without opening it |
+| `/books/` | Every Project Gutenberg book in the ZIM on shelves by category, with covers. Sort by popularity, title, author, date, or how easy they are to read; filter by category, subject, author, era and reading level |
+
+Nothing on them comes from the internet. They read two databases that are built on a desktop: see "Databases for the graph and the bookshelf".
+
 ## API
 
 | Endpoint | Returns |
@@ -26,6 +36,10 @@ Open `/#word` to look up a word. Every word in the results links to its own look
 | `GET /api/corpus/wiki?title=&book=` | A Wikipedia article as plain text, or with `book=wiktionary` a word's definitions, examples and etymology: `{found, title, text, words, truncated, disambiguation, options, licence}`. If there's no such page, `{found: false, suggestions}`. A cold article can take most of a minute on the Pi (last 12 cached) |
 | `GET /api/gutenberg/search?q=&author=&title=&subject=&shelf=&limit=&offset=` | Project Gutenberg books: `{total, books: [{id, title, author, shelf}], date}`, most read first. `q` looks in titles and authors. `subject` looks inside the books with Kiwix's full-text index: best match first, among the top 60 (140 with other filters), and 3 to 10 seconds on the Pi (last 64 cached). `shelf` is a Library of Congress class (`PR`, `PS`, `Q`…): the library has no finer subjects |
 | `GET /api/gutenberg/text?id=` | A book as plain text: `{found, id, title, author, shelf, text, words, truncated, verse, rights}`. The licence, contents, headings, notes, tables and page numbers are left out. Lines of verse stay lines, and a blank line ends a stanza or paragraph. Stops at 3.5 million characters (last 2 cached) |
+| `GET /api/books?q=&category=&shelf=&subject=&author=&era=&level=&sort=&limit=&offset=` | The bookshelf: `{total, books, sort, facets}`. `category` can be repeated. `sort` is `popular`, `title`, `author`, `new`, `oldest`, `latest`, `easy`, `hard`, `relevance` or `random` (with `seed`). `year` is the one the summary gives (`dated: true`), or an estimate from the author's life |
+| `GET /api/books/{id}` · `/shelves` · `/names?kind=&q=` | A book with its summary, tags, similar books and more by the author · the front page's rows · authors, subjects or shelves by name |
+| `GET /api/wiki/graph?title=&depth=&limit=&branch=` | The articles around an article: `{title, page, source, nodes, links}`. `source` is `readers` (where people went), `links` (the article's own links, when few people read it) or `both` |
+| `GET /api/wiki/summary?title=` · `/suggest?q=` · `/random` · `/start` | First paragraph and picture · titles as you type, most read first · a well-read article · where to begin |
 | `GET /api/health` | Dataset status |
 | `GET /api/docs` | OpenAPI / Swagger UI |
 
@@ -45,7 +59,13 @@ app/
   collections.json the collections: Keats, Austen, Gothic novels...
   thes.py          WordNet thesaurus: grouped synonyms/antonyms/related/broader/narrower
   library.py       /api/library: RiTa Lab saved grammars as JSON files
+  books.py         /api/books: the bookshelf
+  wikigraph.py     /api/wiki: the graph, summaries and suggestions
   static/index.html  web UI (no external assets; light/dark)
+  static/home/, books/, graph/, shared/   the pages for the Kiwix host. graph.js is built from web/graph
+web/graph/         source of the graph page. Its drawing code (vs/) is from wiki-graph
+tools/             build_books.py, build_wikigraph.py, and dev.py, which runs everything on one port like Caddy does
+tests/             pytest, on made-up data
 deploy/
   compose.snippet.yml   service block for docker-compose.yml
   Caddyfile.snippet     reverse-proxy routes (words.lab and /words/)
@@ -69,6 +89,8 @@ The data isn't in this repo. Mount it into the container:
 | `GUTENBERG_BOOK` | `gutenberg_en_all` | Project Gutenberg book name. Optional: without it, `/api/gutenberg` answers 404 |
 | `GUTENBERG_DB` | `/srv/data/gutenberg.db` | Where to write the book catalogue (9 MB, rebuilt from the library when its date changes) |
 | `CORPUS_DIR` | `/srv/data/corpus` | Where `app.corpus` writes its text files (53 MB; can be rebuilt) |
+| `BOOKS_DB` | `/datasets/gutenberg/books.db` | The bookshelf. Without it, `/books/` says it's missing and the rest works |
+| `WIKIGRAPH_DB` | `/datasets/wikigraph/graph.db` | Readers' paths between articles. Without it, the graph uses the links in each article |
 | `LIBRARY_DIR` | `/srv/library` | Where `/api/library` stores documents (needs a writable volume; back it up) |
 
 Build the WordNet database once with the **same `wn` version** as `requirements.txt` (the schema is version-specific):
@@ -77,6 +99,23 @@ Build the WordNet database once with the **same `wn` version** as `requirements.
 pip install wn==1.1.1
 python -c "import wn; wn.config.data_directory='/srv/datasets/wordnet/wn_data'; wn.add('english-wordnet-2025.xml.gz')"
 ```
+
+## Databases for the graph and the bookshelf
+
+Build them on a desktop and copy them to the Pi. Build them again when you update the ZIMs.
+
+```bash
+mkdir -p data/raw && cd data/raw
+curl -O http://wikipi.local/raw/gutenberg_en_all/content/full_by_popularity.js       # the ZIM's own list
+curl -O https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2                 # 127 MB
+curl -O https://dumps.wikimedia.org/other/clickstream/2026-08/clickstream-enwiki-2026-08.tsv.gz    # 507 MB, the ZIM's month
+cd ../..
+python tools/build_books.py data/raw/full_by_popularity.js data/raw/rdf-files.tar.bz2 data/books.db           # 1 minute, 234 MB
+python tools/build_wikigraph.py data/raw/clickstream-enwiki-2026-08.tsv.gz data/graph.db                      # 3 minutes, 867 MB, 6 GB of memory
+```
+
+- Popularity is Project Gutenberg's downloads over 30 days, on the catalogue's date. Its summaries are written by a program, and the page says so.
+- The clickstream only has pairs that 10 or more readers took in the month: 3.4 million of the 7.2 million articles. The rest get the links in their own text.
 
 ## Collections
 
@@ -109,6 +148,15 @@ CMUDICT=/path/cmudict.dict CMU_DB=./data/cmu.db WN_DATA=/path/wn_data KIWIX_URL=
   uvicorn app.main:app --reload --port 8000
 ```
 
+The graph, bookshelf and front page need Kiwix on the same address. `tools/dev.py` does what Caddy does on the Pi, with the pages from a real Kiwix:
+
+```bash
+CMUDICT=... CMU_DB=./data/cmu.db WN_DATA=... KIWIX_URL=http://wikipi.local BOOKS_DB=data/books.db WIKIGRAPH_DB=data/graph.db \
+  python tools/dev.py        # http://localhost:8765
+cd web/graph && npm install && npm run build      # after changing the graph page: writes app/static/graph/graph.js
+pip install pytest && python -m pytest tests
+```
+
 ## Deploy to wikipi
 
 The GitHub repo (`github.com/kobbled/wordtools`) is the source of truth. The Pi isn't signed in to GitHub, so changes go one way:
@@ -125,7 +173,11 @@ Don't edit files on the Pi: its clone only fast-forwards. `data/` (derived CMUdi
 
 ## Licences of the data it reads
 
-CMUdict: BSD-2-Clause · Open English WordNet: CC BY 4.0 · Wiktionary and Wikipedia: CC BY-SA. This repository doesn't include a licence for the code yet.
+CMUdict: BSD-2-Clause · Open English WordNet: CC BY 4.0 · Wiktionary and Wikipedia: CC BY-SA · Wikipedia clickstream: CC0 · Project Gutenberg catalogue: public domain.
+
+The graph page reuses the layout and drawing code of [wiki-graph](https://github.com/blinpete/wiki-graph) and [anvaka/vs](https://github.com/anvaka/vs) (both MIT; notices in `web/graph/vs/` and `app/static/graph/THIRD-PARTY.txt`). The bookshelf takes ideas, but no code, from [Gutenberg-Book-Finder](https://github.com/TMFNK/Gutenberg-Book-Finder).
+
+This repository doesn't include a licence for the code yet.
 
 ## Notes
 

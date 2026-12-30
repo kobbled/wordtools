@@ -1,0 +1,20 @@
+{
+  "name": "wordtools-graph",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2020 --legal-comments=inline --outfile=../../app/static/graph/graph.js && node licences.mjs"
+  },
+  "dependencies": {
+    "delaunator": "^4.0.1",
+    "ngraph.events": "1.2.1",
+    "ngraph.forcelayout": "^1.0.1",
+    "ngraph.graph": "^19.1.0",
+    "ngraph.kruskal": "^1.0.0",
+    "ngraph.random": "^1.0.0",
+    "panzoom": "^9.2.5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

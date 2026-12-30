@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>if (self !== top) top.location.replace(location.href); // opened from Kiwix's viewer, which shows books in a frame</script>
+<title>Bookshelf</title>
+<link rel="stylesheet" href="/shared/base.css">
+<link rel="stylesheet" href="books.css">
+</head>
+<body>
+<header class="bar">
+  <a class="home" href="/">wikipi</a>
+  <nav><a href="/graph/">Wikipedia</a><a href="/books/" aria-current="page">Books</a><a href="/words/">Words</a></nav>
+  <form id="search" role="search"><input id="q" class="field" type="search" placeholder="Title, author or subject" aria-label="Search the books" autocomplete="off" spellcheck="false"></form>
+  <button id="surprise" class="btn" type="button">Surprise me</button>
+</header>
+<div id="page">
+  <aside id="filters" aria-label="Filters">
+    <div class="lookup"><label for="author">Author</label><input id="author" class="field" autocomplete="off" spellcheck="false" placeholder="Any author" role="combobox" aria-expanded="false" aria-controls="author-options"><ul id="author-options" class="options" role="listbox" hidden></ul></div>
+    <div class="lookup"><label for="subject">Subject</label><input id="subject" class="field" autocomplete="off" spellcheck="false" placeholder="Any subject" role="combobox" aria-expanded="false" aria-controls="subject-options"><ul id="subject-options" class="options" role="listbox" hidden></ul></div>
+    <section><h2>Written</h2><div id="era"></div></section>
+    <section><h2>Reading level</h2><div id="level"></div></section>
+    <section><h2>Category</h2><div id="category"></div><button id="all-categories" class="link" type="button"></button></section>
+  </aside>
+  <main>
+    <div id="tools">
+      <h1 id="heading"></h1>
+      <button id="show-filters" class="btn" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
+      <label id="sorting">Sort by <select id="sort" class="field"></select></label>
+    </div>
+    <div id="active"></div>
+    <p id="note" role="status" hidden></p>
+    <div id="rows"></div>
+    <div id="grid"></div>
+    <button id="more" class="btn" type="button" hidden>Show more</button>
+  </main>
+</div>
+<dialog id="book" aria-labelledby="book-title"><div id="sheet"></div></dialog>
+<script src="books.js"></script>
+</body>
+</html>

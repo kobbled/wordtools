@@ -6,6 +6,7 @@ Uses the standard library's HTMLParser: articles can be 1 MB and the Pi has litt
 """
 import re
 from html.parser import HTMLParser
+from urllib.parse import unquote
 
 SKIP_TAGS = {"style", "script", "table", "figure", "math", "noscript", "audio", "video", "form"}
 SKIP_CLASSES = {
@@ -138,3 +139,126 @@ def spellings(title: str) -> list[str]:
     words = t.split(" ")
     each = " ".join(w if i and w.lower() in small else w[:1].upper() + w[1:] for i, w in enumerate(words))
     return list(dict.fromkeys(x.replace(" ", "_") for x in (t[:1].upper() + t[1:], each, t) if x))
+
+
+# ---------- for the graph (wikigraph.py) ----------
+
+class _Page(HTMLParser):
+    """Walks an article's running text: paragraphs and lists, without boxes, notes and navigation."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.done = False
+        self._open: list[str] = []      # tags inside something we drop
+        self._block = ""
+
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        a = dict(attrs)
+        if tag in VOID:
+            self.void(tag, a)
+            return
+        if self._open:
+            self._open.append(tag)
+            return
+        classes = set((a.get("class") or "").split())
+        if tag in SKIP_TAGS or classes & SKIP_CLASSES or a.get("role") == "navigation":
+            self._open = [tag]
+            return
+        if tag in BLOCKS:
+            self._block = tag
+        self.start(tag, a)
+
+    def handle_endtag(self, tag):
+        if self.done or tag in VOID:
+            return
+        if self._open:
+            # close back to the matching tag, in case one was left open
+            for i in range(len(self._open) - 1, -1, -1):
+                if self._open[i] == tag:
+                    del self._open[i:]
+                    break
+            return
+        self.end(tag)
+        if tag in BLOCKS:
+            self._block = ""
+
+    def start(self, tag, a): ...
+    def end(self, tag): ...
+    def void(self, tag, a): ...
+
+
+class Summary(_Page):
+    """First paragraph (.text) and picture (.image, its path in the book). Done as soon as it has the paragraph:
+    the picture beside an article comes before it."""
+
+    def __init__(self):
+        super().__init__()
+        self.text = self.image = ""
+        self._buf: list[str] = []
+
+    def void(self, tag, a):
+        if tag == "br" and not self._open and self._block:
+            self._buf.append(" ")
+        if tag != "img" or self.image or not a.get("src") or "_assets_/" not in a["src"]:
+            return
+        try:
+            wide, high = int(a.get("width") or 0), int(a.get("height") or 0)
+        except ValueError:
+            return
+        if min(wide, high) >= 80:       # not an icon or a signature
+            self.image = re.sub(r"^(\.{1,2}/)+", "", a["src"])
+
+    def start(self, tag, a):
+        if tag in BLOCKS:
+            self._buf = []
+
+    def end(self, tag):
+        if tag == "p":
+            t = tidy("".join(self._buf).replace("ⓘ", ""))
+            self._buf = []
+            if len(t) > 40 or (t and _REFERS.search(t)):
+                self.text = t if len(t) < 900 else t[:900].rsplit(" ", 1)[0] + " …"
+                self.done = True
+
+    def handle_data(self, data):
+        if self._block == "p" and not self._open and not self.done:
+            self._buf.append(data)
+
+
+class Links(_Page):
+    """Links in an article's text. Those in its opening, and those it repeats, say most about it."""
+    MOST = 400
+
+    def __init__(self):
+        super().__init__()
+        self.found: dict[str, float] = {}
+        self._part = 0          # 0 is the opening, before the first heading
+        self._heading = ""
+
+    def start(self, tag, a):
+        if tag == "h2":
+            self._part, self._heading = self._part + 1, " "
+        elif tag == "a" and self._block and a.get("href") and len(self.found) < self.MOST:
+            href = a["href"]
+            if "://" in href or href.startswith(("#", "/", "mailto:", "geo:")):
+                return
+            page = unquote(re.sub(r"^(\.{1,2}/)+", "", href.split("#", 1)[0].split("?", 1)[0]))
+            # File:, Help:, Category: and the like. A title such as "Alien: Covenant" has a space after the colon
+            if page and not re.match(r"[A-Za-z_]+:(?!_)", page):
+                worth = 3.0 if self._part == 0 else 1.0
+                self.found[page] = self.found.get(page, 1 / (1 + len(self.found) / 40)) + worth
+
+    def end(self, tag):
+        if tag == "h2":
+            self.done = tidy(self._heading).lower() in END_SECTIONS
+            self._heading = ""
+
+    def handle_data(self, data):
+        if self._heading and not self._open:
+            self._heading += data
+
+    def best(self, page: str, most: int) -> list[tuple[str, int]]:
+        ranked = sorted(self.found.items(), key=lambda x: -x[1])
+        return [(t, round(w)) for t, w in ranked if t != page and not t.endswith("_(disambiguation)")][:most]

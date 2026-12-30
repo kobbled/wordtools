@@ -13,3 +13,6 @@ library/
 .DS_Store
 .idea/
 .vscode/
+
+# Graph page build (web/graph)
+node_modules/

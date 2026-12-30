@@ -10,9 +10,12 @@
   /api/corpus/wiki?title=   plain text of a Wikipedia article or Wiktionary entry, for RiTa Lab's corpora
   /api/gutenberg/search?q=&author=&title=&subject=&shelf=   Project Gutenberg books (see gutenberg.py)
   /api/gutenberg/text?id=   a book as plain text
+  /api/books...         every Gutenberg book, for the bookshelf (see books.py)
+  /api/wiki/...         articles around an article, for the graph (see wikigraph.py)
   /api/library/...      RiTa Lab shared library (see library.py)
   /api/health           dataset status
   /                     web UI (static/index.html)
+  /home/ /books/ /graph/   the library's front page, bookshelf and Wikipedia graph (static/, served on the Kiwix host)
 """
 import os
 import threading
@@ -27,7 +30,9 @@ import wn.morphy
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
+from . import books, wikigraph
 from .branch import ROOT_RE, branch, find, senses
 from .cmu import CMU
 from .gutenberg import router as gutenberg_router
@@ -55,6 +60,8 @@ KIWIX = httpx.AsyncClient(base_url=KIWIX_URL, timeout=60)
 app = FastAPI(title="wordtools", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.include_router(library_router)
 app.include_router(gutenberg_router)
+app.include_router(books.router)
+app.include_router(wikigraph.router)
 MORPHY = wn.morphy.Morphy(EN)
 
 Word = Query(..., min_length=1, max_length=64)
@@ -71,7 +78,8 @@ async def index():
 
 @app.get("/api/health")
 async def health():
-    return {"cmudict_words": CMUD.words, "wordnet": WN_LEXICON, "kiwix": KIWIX_URL, "wiktionary": WIKT_BOOK, "wikipedia": WIKI_BOOK}
+    return {"cmudict_words": CMUD.words, "wordnet": WN_LEXICON, "kiwix": KIWIX_URL, "wiktionary": WIKT_BOOK, "wikipedia": WIKI_BOOK,
+            "bookshelf": books.ready(), "wikigraph": wikigraph.ready()}
 
 
 @app.get("/api/pronounce")
@@ -284,3 +292,15 @@ async def corpus_wiki(title: str = Query(..., min_length=1, max_length=200),
     if len(_TEXTS) > 12:
         _TEXTS.popitem(last=False)
     return result
+
+
+# Pages with their own files. Caddy serves them on the Kiwix host (/books/, /graph/ and /), next to /content/.
+class Pages(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"      # ask each time, so a new version shows at once
+        return response
+
+
+for _page in ("home", "books", "graph", "shared"):
+    app.mount(f"/{_page}", Pages(directory=STATIC / _page, html=True), name=_page)

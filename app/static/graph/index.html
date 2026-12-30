@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>if (self !== top) top.location.replace(location.href); // opened from Kiwix's viewer, which shows books in a frame</script>
+<title>Wikipedia graph</title>
+<link rel="stylesheet" href="/shared/base.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  #search { position: relative; flex: 1; max-width: 460px; }
+  #q { width: 100%; }
+  #page { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--left, 50%) 7px 1fr; }
+  #page.closed { grid-template-columns: 1fr; }
+  #page.closed #right, #page.closed #divider { display: none; }
+
+  #left { position: relative; min-width: 0; overflow: hidden; }
+  #graph { position: absolute; inset: 0; width: 100%; height: 100%; outline: 0; touch-action: none; cursor: grab; }
+  #graph:active { cursor: grabbing; }
+  #page.empty #graph, #page.empty .tools, #page.empty #foot { display: none; }
+  .node { cursor: pointer; outline: 0; }
+  .node rect { fill: var(--card); stroke: var(--edge); stroke-width: 2; transition: fill .12s, stroke .12s; }
+  .node text { fill: var(--fg); font-family: system-ui, sans-serif; user-select: none; }
+  .node.d1 rect { stroke-width: 3; }
+  .node.d2 text { fill: var(--muted); }
+  .node.d0 rect { fill: var(--accent); stroke: var(--accent); }
+  .node.d0 text { fill: var(--on-accent); font-weight: 600; }
+  .node.reading rect { stroke: var(--accent); stroke-width: 6; }
+  .node:hover rect, .node:focus-visible rect { stroke: var(--accent); }
+  #edges path { stroke: var(--edge); fill: none; opacity: .8; }
+  #edges path.near { stroke: var(--accent); opacity: 1; }
+  #nodes, #edges { transition: opacity .12s; }
+  #nodes.dim .node:not(.near), #edges.dim path:not(.near) { opacity: .28; }
+  #page.busy #graph { opacity: .35; transition: opacity .2s .15s; }
+
+  .tools { position: absolute; z-index: 5; top: 10px; left: 12px; display: flex; gap: 8px; }
+  #foot { position: absolute; z-index: 5; left: 12px; right: 12px; bottom: 10px; pointer-events: none; }
+  #source { color: var(--muted); font-size: 13px; margin: 0 0 5px; }
+  #trail { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+  #trail button { pointer-events: auto; border: 1px solid var(--line); background: var(--card); color: var(--muted); border-radius: 999px; padding: 2px 11px; white-space: nowrap; font-size: 13px; }
+  #trail button:hover, #trail button.on { color: var(--fg); border-color: var(--edge); }
+  #note { position: absolute; z-index: 4; inset: 40% 24px auto; text-align: center; color: var(--muted); margin: 0; }
+
+  #card { position: absolute; z-index: 20; width: 340px; max-width: calc(100% - 16px); background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 10px 34px var(--shadow); padding: 12px 14px; }
+  #card h2 { font: 600 1.05rem/1.3 var(--serif); margin: 0 0 4px; }
+  #card p { margin: 0; font-size: 14px; max-height: 10.5em; overflow: auto; }
+  #card img { float: right; width: 104px; max-height: 130px; object-fit: cover; margin: 0 0 6px 12px; border-radius: 6px; background: #fff; }
+  #card .btns { clear: both; display: flex; gap: 8px; padding-top: 10px; }
+  #card .btn { padding: 4px 11px; font-size: 14px; }
+  #card.touch { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; }
+
+  #start { height: 100%; overflow: auto; padding: 5vh 24px 40px; max-width: 1000px; margin: 0 auto; }
+  #page:not(.empty) #start { display: none; }
+  #start h1 { font: 600 2rem/1.15 var(--serif); margin: 0 0 8px; text-wrap: balance; }
+  #start > p { color: var(--muted); margin: 0 0 28px; max-width: 58ch; }
+  #topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 24px 16px; }
+  #topics h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 4px; }
+  #topics a { display: block; font: 1.08rem/1.75 var(--serif); text-decoration: none; color: var(--fg); }
+  #topics a:hover { color: var(--accent); text-decoration: underline; }
+
+  #divider { cursor: col-resize; background: var(--line); border: solid var(--bg); border-width: 0 3px; touch-action: none; }
+  #divider:hover, .dragging #divider { background: var(--accent); }
+  .dragging iframe { pointer-events: none; }
+  #right { display: flex; flex-direction: column; min-width: 0; position: relative; }
+  #right header { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); }
+  #reading { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 1rem var(--serif); }
+  #right .btn { padding: 3px 10px; font-size: 14px; }
+  #article { flex: 1; width: 100%; border: 0; background: var(--card); }
+  .loading #article { opacity: .25; }
+  #waiting { position: absolute; top: 45%; left: 0; right: 0; text-align: center; color: var(--muted); pointer-events: none; opacity: 0; }
+  .loading #waiting { opacity: 1; transition: opacity .3s .7s; }
+  #halves { display: none; }
+
+  @media (max-width: 720px) {
+    #search { order: 5; flex: 1 0 60%; max-width: none; }
+    #random { order: 6; }
+    #page, #page.closed { grid-template-columns: 1fr; }
+    #divider { display: none; }
+    #page[data-show="graph"] #right, #page[data-show="article"]:not(.empty) #left { display: none; }
+    #halves { display: flex; padding: 6px; border-top: 1px solid var(--line); background: var(--card); }
+    #halves .toggle { flex: 1; }
+    #halves button { flex: 1; padding: 9px; }
+    #start { padding: 24px 16px; }
+    #page.empty ~ #halves { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a class="home" href="/">wikipi</a>
+  <nav><a href="/graph/" aria-current="page">Wikipedia</a><a href="/books/">Books</a><a href="/words/">Words</a></nav>
+  <form id="search" role="search">
+    <input id="q" class="field" type="search" placeholder="Find an article" aria-label="Find an article" autocomplete="off" spellcheck="false"
+      role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
+    <ul id="suggestions" class="options" role="listbox" hidden></ul>
+  </form>
+  <button id="random" class="btn" type="button">Random</button>
+</header>
+
+<main id="page" class="empty closed" data-show="graph">
+  <div id="left">
+    <div id="start">
+      <h1>Explore Wikipedia by what's nearby</h1>
+      <p>Pick an article and see the ones around it, then keep following whatever looks interesting. All of it is on this server, with no internet needed.</p>
+      <div id="topics"></div>
+    </div>
+    <svg id="graph" tabindex="-1" aria-label="Articles around this one"><g id="scene"><g id="edges"></g><g id="nodes"></g></g></svg>
+    <div class="tools">
+      <div class="toggle" role="group" aria-label="How far to look">
+        <button id="depth-1" type="button">Closest</button><button id="depth-2" type="button">Wider</button>
+      </div>
+      <button id="fit" class="btn" type="button">Fit</button>
+    </div>
+    <p id="note" role="status" hidden></p>
+    <div id="card" hidden>
+      <img id="card-image" alt="" hidden>
+      <h2 id="card-title"></h2>
+      <p id="card-text"></p>
+      <div class="btns"><button id="card-read" class="btn main" type="button">Read</button><button id="card-centre" class="btn" type="button">Centre graph here</button></div>
+    </div>
+    <div id="foot"><p id="source"></p><div id="trail" aria-label="Where you've been"></div></div>
+  </div>
+  <div id="divider" role="separator" aria-orientation="vertical" aria-label="Resize" tabindex="0"></div>
+  <div id="right">
+    <header>
+      <span id="reading"></span>
+      <button id="recentre" class="btn" type="button" hidden>Centre graph here</button>
+      <a id="kiwix" class="btn" target="_blank">Full page</a>
+      <button id="close" class="btn" type="button">Close</button>
+    </header>
+    <iframe id="article" title="Article"></iframe>
+    <div id="waiting">Reading from the disk. The first article after a break takes about 12 seconds.</div>
+  </div>
+</main>
+<div id="halves"><div class="toggle" role="group" aria-label="Show"><button id="show-graph" type="button">Graph</button><button id="show-article" type="button">Article</button></div></div>
+<script src="graph.js"></script>
+</body>
+</html>

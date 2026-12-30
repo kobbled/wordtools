@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wikipi</title>
+<link rel="stylesheet" href="/shared/base.css">
+<style>
+  main { max-width: 860px; margin: 0 auto; padding: 9vh 20px 60px; }
+  h1 { font: 600 2.3rem/1.15 var(--serif); margin: 0 0 18px; text-wrap: balance; }
+  form { display: flex; gap: 8px; }
+  form .field { flex: 1; font-size: 1.1rem; padding: 11px 14px; background: var(--card); }
+  form .btn { padding: 0 20px; }
+  .where { margin: 10px 0 44px; }
+  .places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .places a { display: block; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-decoration: none; color: var(--fg); }
+  .places a:hover { border-color: var(--accent); }
+  .places h2 { font: 600 1.3rem/1.25 var(--serif); margin: 0 0 4px; }
+  .places p { margin: 0; color: var(--muted); }
+  .covers { display: flex; align-items: flex-end; gap: 7px; height: 92px; margin-bottom: 14px; overflow: hidden; }
+  .covers img { height: 92px; border-radius: 2px; }
+  .sketch { display: block; height: 92px; width: 100%; margin-bottom: 14px; }
+  .sketch line { stroke: var(--edge); stroke-width: 2; }
+  .sketch rect { fill: var(--bg); stroke: var(--edge); stroke-width: 1.5; }
+  .sketch .mid { fill: var(--accent); stroke: none; }
+  .sketch text { font: 12px system-ui, sans-serif; fill: var(--fg); text-anchor: middle; }
+  .sketch .on { fill: var(--on-accent); font-weight: 600; }
+  .small { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 26px; }
+  @media (max-width: 620px) { main { padding-top: 32px; } .places { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 1.8rem; } .where .toggle { display: flex; } .where button { flex: 1 0 auto; padding-inline: 6px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>What would you like to look up?</h1>
+  <form id="search" role="search"><input id="q" class="field" type="search" aria-label="Search" autocomplete="off" autofocus><button class="btn main">Search</button></form>
+  <div class="where"><div class="toggle" role="group" aria-label="Search in">
+    <button type="button" data-in="wikipedia">Wikipedia</button><button type="button" data-in="books">Books</button><button type="button" data-in="dictionary">Dictionary</button><button type="button" data-in="text">Full text</button>
+  </div></div>
+  <div class="places">
+    <a href="/graph/">
+      <svg class="sketch" viewBox="0 0 340 92" aria-hidden="true"><line x1="170" y1="46" x2="60" y2="18"/><line x1="170" y1="46" x2="62" y2="74"/><line x1="170" y1="46" x2="284" y2="20"/><line x1="170" y1="46" x2="280" y2="74"/>
+        <rect x="18" y="6" width="84" height="24" rx="7"/><rect x="24" y="62" width="76" height="24" rx="7"/><rect x="232" y="8" width="104" height="24" rx="7"/><rect x="240" y="62" width="80" height="24" rx="7"/><rect class="mid" x="132" y="30" width="76" height="32" rx="9"/>
+        <text x="60" y="22">Haiku</text><text x="62" y="78">Rhyme</text><text x="284" y="24">Shakespeare</text><text x="280" y="78">Petrarch</text><text class="on" x="170" y="50">Sonnet</text></svg>
+      <h2>Wikipedia</h2><p>7 million articles. Follow the graph from one to the next.</p></a>
+    <a href="/books/"><div class="covers" id="covers"></div><h2>Bookshelf</h2><p>60,366 Project Gutenberg books by category, popularity, era and more.</p></a>
+    <a href="/words/"><h2>Word Tools</h2><p>Rhymes, a thesaurus and definitions.</p></a>
+    <a href="/rita/"><h2>RiTa Lab</h2><p>Poems, stories, names and tables from grammars.</p></a>
+  </div>
+  <div class="small"><a href="/viewer#wiktionary_en_all_nopic">Wiktionary</a><a href="/kiwix/">Kiwix library page</a></div>
+</main>
+<script>
+"use strict";
+const GO = {
+  wikipedia: (q) => `/graph/?find=${q}`,
+  books: (q) => `/books/?q=${q}`,
+  dictionary: (q) => `/words/#${q}`,
+  text: (q) => `/search?books.name=wikipedia_en_all_maxi&pattern=${q}`,
+};
+const HINT = { wikipedia: "An article, such as Baroque music", books: "A title, author or subject", dictionary: "A word", text: "Words inside Wikipedia articles" };
+const buttons = [...document.querySelectorAll("[data-in]")], box = document.getElementById("q");
+let where;
+function set(name) {
+  where = name;
+  buttons.forEach((b) => b.setAttribute("aria-pressed", b.dataset.in === name));
+  box.placeholder = HINT[name];
+}
+set("wikipedia");
+buttons.forEach((b) => b.addEventListener("click", () => { set(b.dataset.in); box.focus(); }));
+document.getElementById("search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = box.value.trim();
+  if (q) location.href = GO[where](encodeURIComponent(q));
+});
+document.getElementById("covers").append(...[1342, 84, 2701, 11, 345, 1661].map((n) =>
+  Object.assign(new Image(), { src: `/content/gutenberg_en_all/covers/${n}_cover_image.jpg`, alt: "", onerror() { this.remove(); } })));
+</script>
+</body>
+</html>

@@ -3,12 +3,44 @@ http://words.lab {
 	reverse_proxy wordtools:8000
 }
 
-# Path-based route, inside the existing :80 catch-all block (works by IP or mDNS name).
-# The UI uses relative URLs, so it works under a prefix.
-:80 {
+# Kiwix's address, with this app's pages in front of it. Import it in each site that should have them.
+(library) {
+	# word tools. The UI uses relative URLs, so it works under a prefix; the pages below call /words/api/
 	redir /words /words/
 	handle_path /words/* {
 		reverse_proxy wordtools:8000
 	}
+
+	# front page, Wikipedia graph and bookshelf
+	redir /graph /graph/
+	redir /books /books/
+	@pages path /graph/* /books/* /shared/*
+	handle @pages {
+		reverse_proxy wordtools:8000
+	}
+	handle / {
+		rewrite * /home/
+		reverse_proxy wordtools:8000
+	}
+
+	# the ZIMs' own front pages lead to the new ones
+	redir /content/gutenberg_en_all/Home /books/
+	redir /content/wikipedia_en_all_maxi/User:The_other_Kiwix_guy/Landing /graph/
+
+	# Kiwix's library page, which used to be at /
+	redir /kiwix /kiwix/
+	handle_path /kiwix/* {
+		reverse_proxy kiwix:8080
+	}
+
+	# everything else is Kiwix: /content, /viewer, /search, /catalog, /skin...
+	handle {
+		reverse_proxy kiwix:8080
+	}
+}
+
+# works by IP or mDNS name
+:80 {
+	import library
 	# ... other handlers ...
 }
